@@ -134,3 +134,82 @@ test('초대가 동시에 들어와도 한 커플로만 연결', async () => {
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM love_rooms').get().n, 2)
 })
+
+test('제출 전 정답 비공개, 파트너만 한 번 제출하고 오답과 정답을 함께 보관', async () => {
+  const { call, register } = local()
+  const author = await register('maker')
+  const partner = await register('solver')
+  const make = { type: 'question', title: '제일 좋아하는 과일은?', answer: '블루베리' }
+  const created = await call('couple', make, author.cookie)
+  const q = created.users[author.code].questions[0]
+  assert.equal(q.answer, make.answer)
+  const submit = { type: 'submitAnswer', id: q.id, text: '포도' }
+  await call('couple', submit, author.cookie, 404)
+  const joined = await call('couple', { type: 'connect', code: author.code }, partner.cookie)
+  const view = (state) => state.users[author.code].questions[0]
+  for (const state of [
+    joined,
+    await call('couple', null, partner.cookie),
+    await call('couple', { type: 'edit', patch: { activity: '공부 중' } }, partner.cookie),
+  ]) {
+    assert.equal(view(state).id, q.id)
+    assert.ok(!Object.hasOwn(view(state), 'answer'))
+    assert.ok(!JSON.stringify(state).includes(make.answer))
+  }
+  await call('couple', submit, author.cookie, 404)
+  await call('couple', { ...submit, text: '   ' }, partner.cookie, 400)
+  const result = await call('couple', { ...submit, correct: true }, partner.cookie)
+  assert.equal(view(result).submission.correct, false)
+  assert.equal(view(result).submission.text, '포도')
+  assert.equal(view(result).answer, make.answer)
+  await call('couple', { ...submit, text: make.answer }, partner.cookie, 409)
+  for (const person of [author, partner]) {
+    assert.deepEqual(view(await call('couple', null, person.cookie)), view(result))
+  }
+})
+
+test('기존 문제도 풀 수 있고 띄어쓰기와 영문 대소문자 차이는 허용', async () => {
+  const { call, register, sql } = local()
+  const a = await register('alpha4'),
+    b = await register('bravo4')
+  const room = JSON.parse(sql.prepare('SELECT data FROM love_rooms WHERE owner=?').get(a.code).data)
+  room.users[a.code].questions.push({ title: '별명은?', answer: 'My 몽돌', time: 1000 })
+  sql.prepare('UPDATE love_rooms SET data=? WHERE owner=?').run(JSON.stringify(room), a.code)
+  const connected = await call('couple', { type: 'connect', code: b.code }, a.cookie)
+  const legacy = connected.users[a.code].questions[0]
+  await call('couple', { type: 'question', title: '좋아하는 색?', answer: '보라' }, a.cookie)
+  const result = await call(
+    'couple',
+    { type: 'submitAnswer', id: legacy.id, text: 'my몽돌' },
+    b.cookie,
+  )
+  const [first, second] = result.users[a.code].questions
+  assert.equal(first.submission.correct, true)
+  assert.equal(first.answer, 'My 몽돌')
+  assert.equal(second.answer, undefined)
+  assert.equal(first.id, legacy.id)
+})
+
+test('두 기기가 동시에 답해도 처음 제출한 답 하나만 저장', async () => {
+  const { call, register } = local()
+  const a = await register('alpha5'),
+    b = await register('bravo5')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  const created = await call(
+    'couple',
+    { type: 'question', title: '요일은?', answer: '금요일' },
+    a.cookie,
+  )
+  const { id } = created.users[a.code].questions[0]
+  const replies = await Promise.allSettled(
+    ['금요일', '토요일'].map((text) =>
+      call('couple', { type: 'submitAnswer', id, text }, b.cookie),
+    ),
+  )
+  assert.equal(replies.filter((r) => r.status === 'fulfilled').length, 1)
+  const stored = await call('couple', null, b.cookie)
+  assert.deepEqual(
+    stored.users[a.code].questions,
+    replies.find((r) => r.status === 'fulfilled').value.users[a.code].questions,
+  )
+})

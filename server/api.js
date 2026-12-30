@@ -2,6 +2,29 @@ import { editProfile, foods, moods, activities, themes, hats } from '../src/mode
 import { Problem, check, label, day, json } from './common.js'
 import { limit } from './auth.js'
 
+// Older questions are append-only and predate explicit IDs.
+function questionId(author, question, index) {
+  return question.id ?? `legacy-${author.code}-${index}`
+}
+
+function roomResponse(current, version, data) {
+  const users = {}
+  for (const [code, user] of Object.entries(data.users)) {
+    const questions = user.questions.map((question, index) => {
+      const { title, time, answer, submission } = question
+      const brief = { id: questionId(user, question, index), title, time }
+      if (code !== current && !submission) return brief
+      return { ...brief, answer, submission }
+    })
+    users[code] = { ...user, questions }
+  }
+  return json({ current, version, users, event: data.event })
+}
+
+function comparable(text) {
+  return text.normalize('NFC').replace(/\s+/gu, '').toLowerCase()
+}
+
 function apply(data, current, command) {
   const { users } = data
   const me = users[current]
@@ -30,8 +53,30 @@ function apply(data, current, command) {
   } else if (command.type === 'question') {
     patch.questions = [
       ...me.questions,
-      { title: label(command.title, 180), answer: label(command.answer, 100), time: Date.now() },
+      {
+        id: crypto.randomUUID(),
+        title: label(command.title, 180),
+        answer: label(command.answer, 100),
+        time: Date.now(),
+      },
     ]
+  } else if (command.type === 'submitAnswer') {
+    const author = users[me.partner]
+    const question = author?.questions.find(
+      (q, index) => questionId(author, q, index) === command.id,
+    )
+    check(question, '짝꿍이 만든 문제만 풀 수 있어요.', 404)
+    check(!question.submission, '이미 답을 제출한 문제예요.', 409)
+    const text = label(command.text, 100)
+    question.submission = {
+      text,
+      correct: comparable(text) === comparable(question.answer),
+      time: Date.now(),
+    }
+    const message = me.name + ' 님이 문제에 답했어요.'
+    author.notices = [message, ...author.notices.filter((n) => n !== message)].slice(0, 12)
+    author.unread = true
+    return
   } else if (command.type === 'stock') {
     check(foods.includes(command.item))
     patch.foods = [...me.foods]
@@ -94,7 +139,7 @@ async function connect(db, room, current, command) {
       .bind(current, code, current),
   ])
   check(result.meta.changes === 1, '연결 상태가 바뀌었어요. 다시 확인해 주세요.', 409)
-  return json({ current, users, version })
+  return roomResponse(current, version, { users })
 }
 
 export async function api(request, db, session, command) {
@@ -120,7 +165,7 @@ export async function api(request, db, session, command) {
           status: 204,
           headers: { 'Cache-Control': 'private, no-store' },
         })
-      return json({ current, version, ...JSON.parse(room.data) })
+      return roomResponse(current, version, JSON.parse(room.data))
     }
     if (command.type === 'connect') {
       await limit(db, 'connect', current, 10)
@@ -132,7 +177,7 @@ export async function api(request, db, session, command) {
       .prepare('UPDATE love_rooms SET data=?,version=version+1 WHERE owner=? AND version=?')
       .bind(serialize(data), room.owner, version)
       .run()
-    if (result.meta.changes === 1) return json({ current, version: version + 1, ...data })
+    if (result.meta.changes === 1) return roomResponse(current, version + 1, data)
   }
   throw new Problem('동시에 바뀐 내용이 있어요. 다시 시도해 주세요.', 409)
 }
