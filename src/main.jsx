@@ -1,0 +1,280 @@
+import React, { useState, useRef, useEffect } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Heart,
+  CalendarDays,
+  Store,
+  MessageCircleQuestionMark,
+  Settings as Gear,
+  Bell,
+  Copy,
+  X,
+} from 'lucide-react'
+import { Love } from './Art'
+import { Home, Status, Care, Bath, Fridge } from './Home'
+import { Calendar, Shop, Questions, QuestionForm } from './Tabs'
+import { Install, InstallOffer } from './Install'
+import { Settings, Auth, Pair, Profile, DateField } from './Account'
+import { delta, today, themes } from './model'
+import '@fontsource/jua'
+import '@fontsource-variable/nunito'
+import 'pretendard/dist/web/variable/pretendardvariable.css'
+import './style.css'
+
+import { useCouple } from './sync'
+const tabs = [
+  [Heart, '하트'],
+  [CalendarDays, '달력'],
+  [Store, '상점'],
+  [MessageCircleQuestionMark, '문제'],
+]
+
+function Sheet({ close, children, toast }) {
+  const ref = useRef()
+  useEffect(() => {
+    const dialog = ref.current
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      aria-label="몽돌"
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <div className="sheet">
+        <button className="close" aria-label="닫기" onClick={close}>
+          <X size={21} />
+        </button>
+        {children}
+      </div>
+      {toast && (
+        <div role="status" className="toast">
+          {toast}
+        </div>
+      )}
+    </dialog>
+  )
+}
+
+function App() {
+  const { db, issue, saving, send } = useCouple(notify)
+  const [page, setPage] = useState('')
+  const [tab, setTab] = useState(0)
+  const [toast, setToast] = useState('')
+  const [action, animate] = useState(null)
+  const [now, setNow] = useState(today)
+  const timer = useRef(),
+    effect = useRef()
+  function notify(s) {
+    clearTimeout(timer.current)
+    setToast(s)
+    timer.current = setTimeout(() => setToast(''), 2200)
+  }
+  useEffect(() => {
+    const ticker = setInterval(() => setNow(today()), 30000)
+    return () => clearInterval(ticker)
+  }, [])
+  const lastEvent = useRef()
+  useEffect(() => {
+    if (!db?.current) return
+    const e = db.event
+    if (
+      lastEvent.current !== undefined &&
+      e &&
+      e.key !== lastEvent.current &&
+      Math.abs(Date.now() - e.time) < 15000
+    ) {
+      clearTimeout(effect.current)
+      animate({ ...e, target: e.target === db.current ? 0 : 1 })
+      effect.current = setTimeout(() => animate(null), 2300)
+    }
+    lastEvent.current = e?.key || null
+  }, [db])
+  if (!db?.current)
+    return (
+      <>
+        <Auth db={db} issue={issue} send={send} saving={saving} toast={toast} />
+        {db?.join && <InstallOffer />}
+      </>
+    )
+  const me = db.users[db.current],
+    other = db.users[me.partner]
+  const days = delta(now, me.start) + 1
+  function change(patch) {
+    return send({ type: 'edit', patch })
+  }
+  function open(next) {
+    if (next === 'alerts') change({ unread: false })
+    setPage(next)
+  }
+  const close = () => open('')
+  const go = (n) => {
+    setToast('')
+    animate(null)
+    setTab(n)
+    close()
+  }
+  const side = Number(page.endsWith('1'))
+  const person = side ? other : me
+  function play(kind) {
+    send({ type: 'care', target: person.code, kind })
+    close()
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(me.code)
+      notify('내 코드를 복사했어요.')
+    } catch {
+      notify('내 코드  ' + me.code)
+    }
+  }
+  const shared = {
+    me,
+    other,
+    db,
+    send,
+    saving,
+    person,
+    open,
+    close,
+    change,
+    notify,
+    side,
+    play,
+    go,
+    copy,
+    days,
+    now,
+  }
+  function modal() {
+    if (page.startsWith('care')) return <Care {...shared} />
+    if (page.startsWith('feed')) return <Fridge {...shared} />
+    if (page.startsWith('bath')) return <Bath {...shared} />
+    switch (page) {
+      case 'status':
+        return <Status {...shared} />
+      case 'question':
+        return <QuestionForm {...shared} />
+      case 'settings':
+        return <Settings {...shared} />
+      case 'pair':
+        return <Pair {...shared} />
+      case 'install':
+        return <Install close={close} />
+      case 'profile':
+        return <Profile {...shared} />
+      case 'date':
+        return (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (await change({ start: e.target.start.value })) close()
+            }}
+          >
+            <h2>우리의 시작</h2>
+            <p>사귀기 시작한 날부터 1일로 계산해요.</p>
+            <DateField me={me} />
+            <button className="primary">저장하기</button>
+          </form>
+        )
+      case 'alerts':
+        return (
+          <>
+            <h2>알림</h2>
+            {me.notices.length ? (
+              me.notices.map((n) => (
+                <p className="row" key={n}>
+                  <Love />
+                  {n}
+                </p>
+              ))
+            ) : (
+              <p>아직 알림이 없어요.</p>
+            )}
+          </>
+        )
+      default:
+        return null
+    }
+  }
+  return (
+    <div className={'app ' + (tab ? 'inner' : 't' + themes.indexOf(me.theme))}>
+      <InstallOffer />
+      <div className="field landscape" />
+      <header>
+        <button className="startmark" aria-label="사귄 날 변경" onClick={() => open('date')}>
+          <time dateTime={me.start}>{me.start.replaceAll('-', '.')}</time>
+        </button>
+        {other ? (
+          <button className="linked" onClick={() => open('pair')}>
+            <Love />
+            우리 둘
+          </button>
+        ) : (
+          <div className="codepill">
+            <button onClick={() => open('pair')}>
+              내 코드 <b>{me.code}</b>
+            </button>
+            <button aria-label="내 코드 복사" onClick={copy}>
+              <Copy size={16} />
+            </button>
+          </div>
+        )}
+        <button
+          className={'round ' + (me.unread ? 'dot' : '')}
+          aria-label="알림"
+          onClick={() => open('alerts')}
+        >
+          <Bell />
+        </button>
+        <button className="round" aria-label="설정" onClick={() => open('settings')}>
+          <Gear />
+        </button>
+      </header>
+      {issue && (
+        <div className="offline" role="status">
+          {issue}
+        </div>
+      )}
+      {tab ? (
+        <main className="content" key={tab}>
+          <div className="wrap">
+            {tab === 1 ? (
+              <Calendar {...shared} />
+            ) : tab === 2 ? (
+              <Shop {...shared} />
+            ) : (
+              <Questions {...shared} />
+            )}
+          </div>
+        </main>
+      ) : (
+        <Home {...shared} action={action} />
+      )}
+      <nav aria-label="하단 메뉴">
+        {tabs.map(([Icon, label], i) => (
+          <button key={label} aria-current={tab === i ? 'page' : undefined} onClick={() => go(i)}>
+            <Icon fill={i === 0 && tab === 0 ? 'currentColor' : 'none'} />
+            {label}
+          </button>
+        ))}
+      </nav>
+      {page ? (
+        <Sheet close={close} toast={toast} key={page}>
+          {modal()}
+        </Sheet>
+      ) : (
+        toast && (
+          <div role="status" className="toast">
+            {toast}
+          </div>
+        )
+      )}
+    </div>
+  )
+}
+createRoot(document.getElementById('root')).render(<App />)

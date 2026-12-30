@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.*
+.dev.vars*
+.wrangler/
+.openai/
+*.sqlite*
+*.db
+*.db-*
+*.pem
+*.key
+*.log
+.DS_Store
+.private/
+wrangler.production.json
