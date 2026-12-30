@@ -1329,3 +1329,156 @@ a.secondary {
 .install-panel .primary {
   margin-top: 23px;
 }
+.onboarding {
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  padding: max(20px, env(safe-area-inset-top)) 0 max(20px, env(safe-area-inset-bottom));
+}
+.onboarding .landscape {
+  position: fixed;
+}
+.intro {
+  width: min(92%, 410px);
+  background: #fffffff5;
+  box-shadow: 0 16px 55px #445e8026;
+  padding: 32px;
+  border: 1px solid #fff;
+}
+.entry-art {
+  width: 176px;
+  margin: 2px auto 18px;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.entry-art .stone {
+  width: 53%;
+}
+.entry-art .stone:last-child {
+  width: 50%;
+  margin-left: -3%;
+}
+.entry-art > svg:nth-child(2) {
+  position: absolute;
+  top: 11%;
+  left: 46%;
+  width: 13%;
+  rotate: 8deg;
+  animation: float 3s ease-in-out infinite;
+}
+.compact-intro .entry-art {
+  width: 126px;
+  margin-bottom: 12px;
+}
+.intro .text,
+.invitation .text {
+  margin: 14px auto 0;
+  min-height: 34px;
+}
+.intro form,
+.invitation form {
+  text-align: left;
+}
+.onboarding p,
+.invitation p {
+  font-size: 16px;
+}
+.password-input {
+  position: relative;
+}
+.password-input button {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 46px;
+  height: 46px;
+  color: #6e809b;
+}
+.password-input input {
+  padding-right: 45px;
+}
+.intro input[hidden] {
+  display: none;
+}
+.intro label,
+.invitation label {
+  font-size: 15px;
+}
+.intro .primary,
+.intro .secondary {
+  min-height: 51px;
+}
+.signup-progress {
+  display: flex;
+  gap: 6px;
+  width: 95px;
+  margin: 14px auto 20px;
+}
+.signup-progress span {
+  height: 5px;
+  border-radius: 10px;
+  flex: 1;
+  background: #e5edf8;
+}
+.signup-progress .done {
+  background: var(--pink);
+}
+.extra-info {
+  margin-top: 17px;
+  text-align: left;
+  color: var(--muted);
+  font-weight: 700;
+}
+.extra-info small {
+  margin-left: 4px;
+  font-size: 13px;
+}
+.extra-info summary {
+  cursor: pointer;
+}
+.invitation .code {
+  font-size: 26px;
+  letter-spacing: 0.12em;
+  min-height: 63px;
+  gap: 20px;
+}
+.invitation .code span {
+  user-select: all;
+}
+.invitation .pair-hint {
+  font-size: 14px;
+  margin-bottom: 0;
+}
+.invitation input {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.intro p[role='alert'],
+.invitation p[role='alert'] {
+  color: #b02c50;
+  font-size: 15px;
+  margin-bottom: 0;
+}
+.invitation p[role='status'] {
+  color: var(--blue);
+  font-size: 14px;
+}
+@media (max-width: 480px) {
+  .intro {
+    padding: 26px 23px;
+  }
+  .intro h1 {
+    font-size: 28px;
+  }
+  .entry-art {
+    width: 152px;
+  }
+  .compact-intro .entry-art {
+    width: 110px;
+  }
+  .codepill button:first-child {
+    gap: 5px;
+  }
+}

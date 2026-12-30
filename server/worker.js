@@ -1,47 +1,46 @@
 import { api } from './api.js'
-
-const cookie = '__Host-mongdol'
-const json = (body, status = 200, headers = {}) =>
-  Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } })
-const encoder = new TextEncoder()
-async function identify(key, env) {
-  if (!/^[A-Za-z0-9_-]{32}$/.test(key)) return null
-  const keys = env.MONGDOL_KEYS?.split(',') || []
-  if (keys.length !== 2 || keys[0] === keys[1]) return null
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(key)))
-  const hex = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')
-  const index = keys.indexOf(hex)
-  return index === -1 ? null : 'member-' + index
+import { authenticate, logout, sessionId } from './auth.js'
+import { Problem, check, json } from './common.js'
+async function handle(request, env) {
+  const url = new URL(request.url)
+  const path = url.pathname
+  if (!path.startsWith('/api/')) return env.ASSETS.fetch(request)
+  const db = env.DB
+  let input = null
+  if (request.method === 'POST') {
+    check(
+      request.headers.get('origin') === url.origin && request.headers.get('x-mongdol') === '1',
+      '앱에서 다시 시도해 주세요.',
+      403,
+    )
+    if (path === '/api/logout') return logout(db, await sessionId(request))
+    check(request.headers.get('content-type') === 'application/json')
+    const body = await request.text()
+    check(body.length <= 4096)
+    try {
+      input = JSON.parse(body)
+    } catch {
+      throw new Problem('잘못된 요청이에요.')
+    }
+    check(input && typeof input === 'object' && !Array.isArray(input))
+    if (path === '/api/login' || path === '/api/register')
+      return authenticate(
+        db,
+        path.slice(5),
+        input,
+        request.headers.get('CF-Connecting-IP') || 'unknown',
+      )
+  } else check(request.method === 'GET', '잘못된 요청이에요.', 405)
+  check(path === '/api/couple', '페이지를 찾을 수 없어요.', 404)
+  return api(request, db, await sessionId(request), input)
 }
-const setSession = (key, age) => ({
-  'Set-Cookie':
-    cookie + '=' + key + '; Path=/; Max-Age=' + age + '; Secure; HttpOnly; SameSite=Strict',
-})
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url)
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
-    if (
-      request.method === 'POST' &&
-      (request.headers.get('origin') !== url.origin || request.headers.get('x-mongdol') !== '1')
-    )
-      return json({ error: '앱에서 다시 시도해 주세요.' }, 403)
-    if (url.pathname === '/api/logout' && request.method === 'POST')
-      return json({ ok: true }, 200, setSession('', 0))
-    if (url.pathname === '/api/login' && request.method === 'POST') {
-      if (Number(request.headers.get('content-length')) > 256)
-        return json({ error: '개인 키를 확인해 주세요.' }, 400)
-      const key = (await request.text()).trim()
-      if (!(await identify(key, env))) return json({ error: '개인 키를 확인해 주세요.' }, 401)
-      return json({ ok: true }, 200, setSession(key, 60 * 60 * 24 * 90))
+    try {
+      return await handle(request, env)
+    } catch (error) {
+      if (error instanceof Problem) return json({ error: error.message }, error.status)
+      return json({ error: '저장소와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.' }, 503)
     }
-    if (url.pathname !== '/api/couple') return json({ error: '요청을 확인해 주세요.' }, 404)
-    const value = (request.headers.get('cookie') || '')
-      .split(';')
-      .map((s) => s.trim())
-      .find((s) => s.startsWith(cookie + '='))
-    const id = await identify(value?.slice(cookie.length + 1) || '', env)
-    if (!id) return json({ error: '로그인해 주세요.' }, 401)
-    return api(request, env, id)
   },
 }

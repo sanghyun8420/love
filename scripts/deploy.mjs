@@ -1,23 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { writeFileSync, readFileSync, rmSync, mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { writeFileSync, readFileSync, rmSync } from 'node:fs'
 
 const {
   CLOUDFLARE_ACCOUNT_ID: account,
   CLOUDFLARE_API_TOKEN: token,
-  MONGDOL_KEYS: keys,
   GITHUB_REPOSITORY_ID: repo,
 } = process.env
-if (
-  !/^[a-f0-9]{32}$/i.test(account || '') ||
-  !token ||
-  !/^\d+$/.test(repo || '') ||
-  !/^([a-f0-9]{64}),([a-f0-9]{64})$/.test(keys || '')
-)
-  throw Error(
-    'GitHub Actions에 저장된 Cloudflare 계정 ID, API 토큰과 MONGDOL_KEYS 설정을 확인해 주세요.',
-  )
+if (!/^[a-f0-9]{32}$/i.test(account || '') || !token || !/^\d+$/.test(repo || ''))
+  throw Error('GitHub Actions에 저장된 Cloudflare 계정 ID와 API 토큰 설정을 확인해 주세요.')
 const config = JSON.parse(readFileSync('wrangler.json'))
 const path = 'wrangler.production.json'
 const name = 'mongdol-' + repo
@@ -44,8 +34,6 @@ const db = (await database()) || (await database(true))
 if (!db?.uuid || db.name !== name) throw Error('D1 데이터베이스를 확인하지 못했어요.')
 config.name = name
 Object.assign(config.d1_databases[0], { database_name: name, database_id: db.uuid })
-const dir = mkdtempSync(join(tmpdir(), 'mongdol-'))
-const secrets = join(dir, 'secrets.json')
 function wrangler(...args) {
   execFileSync(
     process.execPath,
@@ -55,10 +43,8 @@ function wrangler(...args) {
 }
 try {
   writeFileSync(path, JSON.stringify(config))
-  writeFileSync(secrets, JSON.stringify({ MONGDOL_KEYS: keys }), { mode: 0o600 })
   wrangler('d1', 'migrations', 'apply', 'DB', '--remote')
-  wrangler('deploy', '--secrets-file', secrets)
+  wrangler('deploy')
 } finally {
-  rmSync(dir, { force: true, recursive: true })
   rmSync(path, { force: true })
 }

@@ -1,79 +1,136 @@
 import { test } from 'node:test'
-import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { api } from './api.js'
+import { DatabaseSync } from 'node:sqlite'
+import { readFileSync, readdirSync } from 'node:fs'
+import worker from './worker.js'
 
 function local() {
-  const db = new DatabaseSync(':memory:')
-  db.exec(readFileSync('drizzle/0000_mongdol.sql', 'utf8'))
-  const env = {
-    DB: {
-      prepare(sql) {
-        const query = db.prepare(sql)
-        return {
-          first: async () => query.get(),
-          bind: (...params) => ({ run: async () => ({ meta: query.run(...params) }) }),
-        }
-      },
+  const sql = new DatabaseSync(':memory:')
+  for (const name of readdirSync('drizzle')
+    .filter((n) => n.endsWith('.sql'))
+    .sort()) {
+    sql.exec(readFileSync('drizzle/' + name, 'utf8'))
+  }
+  const DB = {
+    prepare(query) {
+      const statement = sql.prepare(query)
+      return {
+        bind(...args) {
+          return {
+            first: async () => statement.get(...args),
+            run: () => ({ meta: statement.run(...args) }),
+          }
+        },
+      }
+    },
+    async batch(queries) {
+      sql.exec('BEGIN')
+      try {
+        const out = queries.map((q) => q.run())
+        sql.exec('COMMIT')
+        return out
+      } catch (e) {
+        sql.exec('ROLLBACK')
+        throw e
+      }
     },
   }
-  return async (id, command, expected = 200, fn = api) => {
-    const headers = { 'content-type': 'application/json', 'x-mongdol': '1' }
-    const res = await fn(
-      new Request('https://example.org/api/couple', {
+  const origin = 'https://example.org'
+  async function call(path, body, cookie = '', expect = 200, extra = {}) {
+    const headers = {
+      cookie,
+      origin,
+      'x-mongdol': '1',
+      'content-type': 'application/json',
+      ...extra,
+    }
+    const response = await worker.fetch(
+      new Request(origin + '/api/' + path, {
         headers,
-        method: command ? 'POST' : 'GET',
-        body: command ? JSON.stringify(command) : undefined,
+        method: body ? 'POST' : 'GET',
+        body: body ? JSON.stringify(body) : undefined,
       }),
-      env,
-      id,
+      { DB },
     )
-    const result = await res.json()
-    assert.equal(res.status, expected, result.error)
-    return result
+    const data = response.status === 204 ? {} : await response.json()
+    assert.equal(response.status, expect, data.error)
+    return { ...data, cookie: response.headers.get('set-cookie')?.split(';')[0] }
   }
+  const register = (username, opts = {}) =>
+    call('register', {
+      username,
+      password: crypto.randomUUID(),
+      name: '몽돌',
+      start: '2024-01-02',
+      ...opts,
+    })
+  return { sql, call, register }
 }
-test('등록과 코드 연결, 로그인 검증, 권한 검사', async () => {
-  const call = local()
-  await call(null, null, 401)
-  assert.equal((await call('account1')).join, 'first')
-  await call('account1', { type: 'join', name: '나', start: '2025-02-30' }, 400)
-  const first = await call('account1', { type: 'join', name: '나', start: '2024-02-29' })
-  assert.equal((await call('account2')).users, undefined)
-  await call('account2', { type: 'join', code: '000000', name: '너' }, 400)
-  const second = await call('account2', { type: 'join', code: first.current, name: '너' })
-  const me = (await call('account1')).users[first.current]
-  assert.equal(me.partner, second.current)
-  assert.equal(second.users[second.current].start, '2024-02-29')
-  assert.ok(!JSON.stringify(second).includes('account1'))
-  await call('account3', null, 403)
-  await call('account3', { type: 'join', name: '기타', code: first.current }, 403)
-  await call('account1', { type: 'edit', patch: { partner: 'hidden' } }, 400)
+
+test('아이디 가입, 중복 방지, 비밀번호 확인, 로그아웃과 세션 만료', async () => {
+  const { sql, call, register } = local()
+  const username = 'monday',
+    password = crypto.randomUUID()
+  await call('couple', null, '', 401)
+  await call('login', { username, password }, '', 403, { origin: 'https://example.net' })
+  await call('register', { username, password: 'test' }, '', 400)
+  await call('register', { username, password, start: '2024-02-30', name: '하루' }, '', 400)
+  const first = await register(username, { password })
+  assert.match(first.code, /^[A-Z0-9]{6}$/)
+  assert.match(first.cookie, /^__Host-mongdol-session=/)
+  assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM love_accounts').get()).includes(password))
+  await call('register', { username: 'MONDAY', password }, '', 409)
+  await call('login', { username, password: 'notmysample' }, '', 401)
+  const login = await call('login', { username, password })
+  assert.equal(login.code, first.code)
+  assert.notEqual(login.cookie, first.cookie)
+  await call('logout', {}, login.cookie)
+  await call('couple', null, login.cookie, 401)
+  await call('couple', null, first.cookie)
+  sql.exec('UPDATE love_sessions SET expires = 0')
+  await call('couple', null, first.cookie, 401)
 })
-test('양쪽 동시 수정, 문제 추가, 기념일과 돌보기 동기화', async () => {
-  const call = local()
-  const { current: a } = await call('A', { type: 'join', name: '나', start: '2024-01-01' })
-  const { current: b } = await call('B', { type: 'join', code: a, name: '너' })
+
+test('초대 전 정보 격리, 한 번만 연결, 동시 수정 및 다른 계정 차단', async () => {
+  const { call, register } = local()
+  const a = await register('alpha1', { name: '하나', school: '학교', start: '2024-02-29' })
+  const b = await register('bravo2', { name: '둘' })
+  const c = await register('charlie3')
+  const before = await call('couple', null, b.cookie)
+  assert.equal(before.users[a.code], undefined)
+  await call('couple', { type: 'connect', code: a.code }, a.cookie, 400)
+  await call('couple', { type: 'question', title: '문제', answer: '정답' }, b.cookie)
+  const pair = await call('couple', { type: 'connect', code: a.code.toLowerCase() }, b.cookie)
+  assert.equal(pair.users[b.code].start, '2024-02-29')
+  assert.equal(pair.users[a.code].school, '학교')
+  assert.equal(pair.users[b.code].questions.length, 1)
+  await call('couple', { type: 'connect', code: a.code }, c.cookie, 400)
+  await call('couple', { type: 'connect', code: b.code }, c.cookie, 400)
+  await call('couple', { type: 'edit', patch: { partner: c.code } }, a.cookie, 400)
+  await call('couple', { type: 'care', target: b.code, kind: 'pat' }, c.cookie, 400)
   await Promise.all([
-    call('A', {
-      type: 'edit',
-      patch: { start: '2024-05-07', activity: '공부 중', home: '집', school: '학교' },
-    }),
-    call('B', { type: 'edit', patch: { mood: '보고 싶어' } }),
-    call('A', { type: 'question', title: '좋아하는 색?', answer: '청록' }),
-    call('B', { type: 'question', title: '좋아하는 과일?', answer: '사과' }),
+    call('couple', { type: 'edit', patch: { activity: '공부 중' } }, a.cookie),
+    call('couple', { type: 'edit', patch: { mood: '설레' } }, b.cookie),
+    call('couple', { type: 'care', target: b.code, kind: '딸기' }, a.cookie),
   ])
-  const left = await call('A'),
-    right = await call('B')
-  assert.deepEqual(left.users, right.users)
-  assert.equal(left.users[b].mood, '보고 싶어')
-  assert.equal(right.users[b].start, '2024-05-07')
-  assert.equal(right.users[a].activity, '공부 중')
-  assert.equal(right.users[a].questions.length, 1)
-  assert.equal(left.users[b].questions.length, 1)
-  await call('A', { type: 'care', target: b, kind: '딸기' })
-  const state = await call('B')
-  assert.equal(state.event.target, b)
-  assert.equal(state.users[a].foods[0], 1)
+  const after = await call('couple', null, b.cookie)
+  assert.equal(after.users[a.code].activity, '공부 중')
+  assert.equal(after.users[b.code].mood, '설레')
+  assert.equal(after.event.target, b.code)
+  assert.equal(after.users[a.code].foods[0], 1)
+  assert.ok(!JSON.stringify(after).includes('alpha1'))
+  assert.deepEqual(Object.keys((await call('couple', null, c.cookie)).users), [c.code])
+  await call('couple?v=' + after.version, null, b.cookie, 204, { 'x-mongdol-me': b.code })
+})
+
+test('초대가 동시에 들어와도 한 커플로만 연결', async () => {
+  const { call, register, sql } = local()
+  const a = await register('first1'),
+    b = await register('second2'),
+    c = await register('third3')
+  const results = await Promise.allSettled(
+    [b, c].map((user) => call('couple', { type: 'connect', code: a.code }, user.cookie)),
+  )
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM love_rooms').get().n, 2)
 })

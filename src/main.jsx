@@ -14,13 +14,14 @@ import { Love } from './Art'
 import { Home, Status, Care, Bath, Fridge } from './Home'
 import { Calendar, Shop, Questions, QuestionForm } from './Tabs'
 import { Install, InstallOffer } from './Install'
-import { Settings, Auth, Pair, Profile, DateField } from './Account'
+import { Settings, Pair, Profile, DateField } from './Account'
 import { delta, today, themes } from './model'
 import '@fontsource/jua'
 import '@fontsource-variable/nunito'
 import 'pretendard/dist/web/variable/pretendardvariable.css'
 import './style.css'
 
+import { Auth, Welcome } from './Entry'
 import { useCouple } from './sync'
 const tabs = [
   [Heart, '하트'],
@@ -63,6 +64,10 @@ function Sheet({ close, children, toast }) {
 function App() {
   const { db, issue, saving, send } = useCouple(notify)
   const [page, setPage] = useState('')
+  const [welcome, setWelcome] = useState(() => location.hash === '#invite')
+  useEffect(() => {
+    if (welcome) history.replaceState(null, '', location.pathname)
+  }, [welcome])
   const [tab, setTab] = useState(0)
   const [toast, setToast] = useState('')
   const [action, animate] = useState(null)
@@ -94,13 +99,7 @@ function App() {
     }
     lastEvent.current = e?.key || null
   }, [db])
-  if (!db?.current)
-    return (
-      <>
-        <Auth db={db} issue={issue} send={send} saving={saving} toast={toast} />
-        {db?.join && <InstallOffer />}
-      </>
-    )
+  if (!db?.current) return <Auth db={db} issue={issue} />
   const me = db.users[db.current],
     other = db.users[me.partner]
   const days = delta(now, me.start) + 1
@@ -127,7 +126,7 @@ function App() {
   async function copy() {
     try {
       await navigator.clipboard.writeText(me.code)
-      notify('내 코드를 복사했어요.')
+      notify('초대코드를 복사했어요.')
     } catch {
       notify('내 코드  ' + me.code)
     }
@@ -150,6 +149,8 @@ function App() {
     days,
     now,
   }
+  if (welcome && !other)
+    return <Welcome {...shared} toast={toast} close={() => setWelcome(false)} />
   function modal() {
     if (page.startsWith('care')) return <Care {...shared} />
     if (page.startsWith('feed')) return <Fridge {...shared} />
@@ -217,9 +218,9 @@ function App() {
         ) : (
           <div className="codepill">
             <button onClick={() => open('pair')}>
-              내 코드 <b>{me.code}</b>
+              초대코드 <b>{me.code}</b>
             </button>
-            <button aria-label="내 코드 복사" onClick={copy}>
+            <button aria-label="초대코드 복사" onClick={copy}>
               <Copy size={16} />
             </button>
           </div>

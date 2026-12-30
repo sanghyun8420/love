@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
 import {
-  ChevronRight,
+  Heart,
   Copy,
+  Check,
+  ChevronRight,
   Smartphone,
   UserRound,
   HeartHandshake,
@@ -10,7 +12,67 @@ import {
 import { stones, Stone } from './Art'
 import { today, displayDate } from './model'
 
-import { startLogin } from './Install'
+export function Invitation({ me, send, saving, close }) {
+  const [copied, mark] = useState(false)
+  const [error, warn] = useState('')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(me.code)
+      mark(true)
+      setTimeout(() => mark(false), 1800)
+    } catch {
+      warn('초대코드를 길게 눌러 복사해 주세요.')
+    }
+  }
+  async function submit(e) {
+    e.preventDefault()
+    if (saving) return
+    const code = e.target.code.value.trim().toUpperCase()
+    if (code === me.code) return warn('내 초대코드예요. 짝꿍의 코드를 입력해 주세요.')
+    warn('')
+    if (await send({ type: 'connect', code })) close()
+  }
+  return (
+    <div className="invitation">
+      <p>
+        이 코드를 짝꿍에게만 알려 주세요.
+        <br />둘 중 한 명만 상대방 코드를 입력하면 돼요.
+      </p>
+      <button className="secondary code" onClick={copy} aria-label="내 초대코드 복사">
+        <span>{me.code}</span>
+        {copied ? <Check size={20} /> : <Copy size={20} />}
+      </button>
+      {copied && <p role="status">복사했어요!</p>}
+      <form onSubmit={submit}>
+        <label>
+          짝꿍의 초대코드
+          <input
+            name="code"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck="false"
+            required
+            minLength={6}
+            maxLength={6}
+            placeholder="6자리 코드 입력"
+            onChange={() => warn('')}
+          />
+        </label>
+        <p className="pair-hint">
+          연결하면 서로의 프로필과 문제가 공유되고, 코드 주인이 정한 사귄 날이 적용돼요.
+        </p>
+        {error && <p role="alert">{error}</p>}
+        <button className="primary" disabled={!!saving}>
+          <Heart size={17} />
+          연결하기
+        </button>
+      </form>
+      <button className="text" onClick={close}>
+        나중에 연결하기
+      </button>
+    </div>
+  )
+}
 
 export function Settings({ me, other, open }) {
   return (
@@ -32,7 +94,7 @@ export function Settings({ me, other, open }) {
         ))}
       </div>
       <p>
-        초대받은 두 계정에서만 이용할 수 있어요. 두 화면을 열어두면 변경 내용이 자동으로 반영돼요.
+        우리 기록은 연결된 두 사람만 볼 수 있어요. 두 화면을 열어두면 변경 내용이 자동으로 반영돼요.
       </p>
       <button
         className="text"
@@ -52,146 +114,34 @@ export function Settings({ me, other, open }) {
   )
 }
 
-function Login() {
-  const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(false)
-  async function login(e) {
-    e.preventDefault()
-    setBusy(true)
-    const key = e.target.elements.entry.value.trim()
-    try {
-      const r = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'x-mongdol': '1' },
-        body: key,
-      })
-      if (r.ok) {
-        startLogin()
-        location.reload()
-        return
-      }
-      setMessage('개인 키를 다시 확인해 주세요.')
-    } catch {
-      setMessage('연결을 확인해 주세요.')
-    }
-    setBusy(false)
-  }
-  return (
-    <form onSubmit={login}>
-      <p>두 사람에게 각각 발급된 개인 키로 로그인해 주세요.</p>
-      <label>
-        내 개인 키
-        <input
-          name="entry"
-          type="password"
-          autoComplete="current-password"
-          placeholder="32자리 개인 키 붙여넣기"
-          required
-        />
-      </label>
-      {message && <p role="alert">{message}</p>}
-      <button className="primary" disabled={busy}>
-        {busy ? '확인 중…' : '로그인'}
-      </button>
-    </form>
-  )
-}
-
-export function Auth({ db, issue, send, saving, toast }) {
-  const joining = db?.join === 'partner'
-  function submit(e) {
-    e.preventDefault()
-    const values = Object.fromEntries(new FormData(e.target))
-    send({ type: 'join', ...values, code: values.code?.trim().toUpperCase() })
-  }
-  return (
-    <main className="app onboarding">
-      <div className="field landscape" />
-      <div className="card intro">
-        <div className="mini">
-          <Stone accessory="새싹" />
-        </div>
-        <h1>{!db || db.login ? '우리 둘의 공간' : joining ? '짝꿍과 연결하기' : '우리의 시작'}</h1>
-        {db?.login ? (
-          <Login />
-        ) : db ? (
-          <form onSubmit={submit}>
-            <p>
-              {joining
-                ? '먼저 가입한 짝꿍의 화면에 보이는 코드를 입력해 주세요.'
-                : '처음 사귄 날을 알려 주세요. 다음 화면에서 짝꿍에게 줄 코드가 생겨요.'}
-            </p>
-            <label>
-              내 이름
-              <input required name="name" maxLength="8" placeholder="짝꿍에게 보일 이름" />
-            </label>
-            {joining ? (
-              <label>
-                짝꿍의 코드
-                <input
-                  required
-                  name="code"
-                  maxLength="6"
-                  minLength="6"
-                  placeholder="영문과 숫자 6자리"
-                  autoCapitalize="characters"
-                />
-              </label>
-            ) : (
-              <DateField me={{ start: '' }} />
-            )}
-            <button className="primary" disabled={!!saving}>
-              {saving ? '저장 중…' : joining ? '연결하기' : '시작하기'}
-            </button>
-          </form>
-        ) : (
-          <>
-            <p>{issue || '우리의 공간을 열고 있어요…'}</p>
-            {issue && (
-              <button className="secondary" onClick={() => location.reload()}>
-                다시 시도
-              </button>
-            )}
-          </>
-        )}
-        {toast && <p role="status">{toast}</p>}
-      </div>
-    </main>
-  )
-}
-
-export function Pair({ me, other, copy, open }) {
+export function Pair({ me, other, open, send, saving, close }) {
+  if (!other)
+    return (
+      <>
+        <h2>내 초대코드</h2>
+        <Invitation me={me} send={send} saving={saving} close={close} />
+      </>
+    )
   return (
     <>
-      <h2>{other ? '우리 둘' : '짝꿍 연결'}</h2>
-      {other ? (
-        <>
-          <div className="summary">
-            {me.name}
-            <span>♥</span>
-            {other.name}
-          </div>
-          <p>{other.name} 님과 연결되어 있어요.</p>
-          {[
-            ['생일', other.birth],
-            ['학교', other.school],
-            ['집', other.home],
-          ]
-            .filter(([, v]) => v)
-            .map(([k, v]) => (
-              <p key={k}>
-                {k}　{v}
-              </p>
-            ))}
-        </>
-      ) : (
-        <p>이 사이트에 초대받은 짝꿍이 자기 계정으로 접속한 뒤 아래 코드를 입력하면 연결돼요.</p>
-      )}
-      <h3>내 코드</h3>
-      <button className="secondary code" onClick={copy}>
-        {me.code}
-        <Copy size={19} />
-      </button>
+      <h2>우리 둘</h2>
+      <div className="summary">
+        {me.name}
+        <span>♥</span>
+        {other.name}
+      </div>
+      <p>{other.name} 님과 연결되어 있어요.</p>
+      {[
+        ['생일', other.birth],
+        ['학교', other.school],
+        ['집', other.home],
+      ]
+        .filter(([, value]) => value)
+        .map(([label, value]) => (
+          <p key={label}>
+            {label}　{value}
+          </p>
+        ))}
       <button className="primary" onClick={() => open('profile')}>
         내 정보와 돌멩이 설정
       </button>

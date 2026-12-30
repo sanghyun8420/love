@@ -1,93 +1,9 @@
-import {
-  makeUser,
-  editProfile,
-  foods,
-  moods,
-  activities,
-  themes,
-  hats,
-  today,
-} from '../src/model.js'
+import { editProfile, foods, moods, activities, themes, hats } from '../src/model.js'
+import { Problem, check, label, day, json } from './common.js'
+import { limit } from './auth.js'
 
-class Problem extends Error {
-  constructor(message, status = 400) {
-    super(message)
-    this.status = status
-  }
-}
-const check = (condition, message = '입력 내용을 확인해 주세요.', status) => {
-  if (!condition) throw new Problem(message, status)
-}
-function label(str, max, optional = false) {
-  check(typeof str === 'string' && str.trim().length <= max && (optional || str.trim()))
-  return str.trim()
-}
-function day(str) {
-  check(
-    typeof str === 'string' &&
-      /^\d{4}-\d\d-\d\d$/.test(str) &&
-      str >= '1900-01-01' &&
-      str <= today() &&
-      Number.isFinite(Date.parse(str)) &&
-      new Date(str).toISOString().startsWith(str),
-    '날짜를 확인해 주세요.',
-  )
-  return str
-}
-function issueCode(users) {
-  let code
-  do {
-    code = Array.from(
-      crypto.getRandomValues(new Uint8Array(6)),
-      (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32],
-    ).join('')
-  } while (users[code])
-  return code
-}
-
-function view(data, id, version) {
-  const current = data.members.find((m) => m.id === id)?.code
-  if (!current) {
-    check(
-      data.members.length < 2,
-      '이미 두 사람이 연결된 공간이에요. 초대받은 계정으로 로그인해 주세요.',
-      403,
-    )
-    return { join: data.members.length ? 'partner' : 'first', version }
-  }
-  return { current, users: data.users, version, event: data.event }
-}
-
-function apply(data, id, command) {
-  const { members, users } = data
-  const current = members.find((m) => m.id === id)?.code
-  if (command.type === 'join') {
-    check(!current && members.length < 2, '이미 등록된 계정이거나 두 사람이 연결됐어요.', 409)
-    const code = issueCode(users)
-    const user = makeUser(label(command.name, 8), code)
-    if (members.length) {
-      const partner = users[members[0].code]
-      check(command.code === partner.code, '짝꿍의 코드를 다시 확인해 주세요.')
-      Object.assign(user, {
-        partner: partner.code,
-        pet: '돌이',
-        color: '크림',
-        accessory: '꽃핀',
-        start: partner.start,
-        theme: partner.theme,
-      })
-      partner.partner = code
-      partner.notices.unshift(user.name + ' 님과 연결됐어요.')
-      partner.unread = true
-    } else {
-      check(!command.code, '첫 계정에서 먼저 사귄 날을 등록해 주세요.', 409)
-      user.start = day(command.start)
-    }
-    members.push({ id, code })
-    users[code] = user
-    return
-  }
-  check(current, '초대받은 계정으로 먼저 등록해 주세요.', 403)
+function apply(data, current, command) {
+  const { users } = data
   const me = users[current]
   const patch = {}
   if (command.type === 'edit') {
@@ -134,71 +50,89 @@ function apply(data, id, command) {
   data.users = editProfile({ current, users }, patch).users
 }
 
-const json = (data, status = 200) =>
-  Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } })
-export async function api(request, env, id) {
-  try {
-    check(id, '로그인 후 다시 열어 주세요.', 401)
-    const url = new URL(request.url)
-    const write = request.method === 'POST'
-    check(write || request.method === 'GET', '지원하지 않는 요청이에요.', 405)
-    let command
-    if (write) {
-      check(
-        request.headers.get('content-type') === 'application/json' &&
-          request.headers.get('x-mongdol') === '1',
-        '앱에서 다시 시도해 주세요.',
-        403,
+function serialize(data) {
+  const result = JSON.stringify(data)
+  check(new TextEncoder().encode(result).length < 1000000, '저장 공간이 가득 찼어요.')
+  return result
+}
+async function connect(db, room, current, command) {
+  const code = label(command.code, 6).toUpperCase()
+  check(code !== current, '내 초대코드예요. 짝꿍의 코드를 입력해 주세요.')
+  check(!room.partner, '이미 짝꿍과 연결되어 있어요.', 409)
+  const target = await db
+    .prepare('SELECT * FROM love_rooms WHERE owner=? AND partner IS NULL')
+    .bind(code)
+    .first()
+  check(target, '코드가 올바르지 않거나 이미 사용됐어요.')
+  const me = JSON.parse(room.data).users[current]
+  const other = JSON.parse(target.data).users[code]
+  me.partner = code
+  other.partner = current
+  me.start = other.start
+  me.theme = other.theme
+  if (me.pet === '몽이' && other.pet === '몽이') me.pet = '돌이'
+  if (me.color === '구름' && other.color === '구름') me.color = '크림'
+  if (me.accessory === '새싹' && other.accessory === '새싹') me.accessory = '꽃핀'
+  other.notices.unshift(me.name + ' 님과 연결됐어요.')
+  other.unread = true
+  const users = { [current]: me, [code]: other }
+  const version = Math.max(target.version, room.version) + 1
+  // Both snapshots must still be solo rooms at the observed revisions.
+  // D1 runs the update and retirement of the second room atomically.
+  const [result] = await db.batch([
+    db
+      .prepare(
+        `UPDATE love_rooms SET partner=?,version=?,data=? WHERE owner=? AND partner IS NULL AND version=?
+     AND EXISTS(SELECT 1 FROM love_rooms WHERE owner=? AND partner IS NULL AND version=?)`,
       )
-      check(
-        !request.headers.get('origin') || request.headers.get('origin') === url.origin,
-        '앱에서 다시 시도해 주세요.',
-        403,
+      .bind(current, version, serialize({ users }), code, target.version, current, room.version),
+    db
+      .prepare(
+        `DELETE FROM love_rooms WHERE owner=? AND partner IS NULL
+      AND EXISTS(SELECT 1 FROM love_rooms WHERE owner=? AND partner=?)`,
       )
-      const body = await request.text()
-      check(body.length <= 4096)
-      try {
-        command = JSON.parse(body)
-      } catch {
-        throw new Problem('요청을 확인해 주세요.')
-      }
-      check(command && typeof command.type === 'string')
+      .bind(current, code, current),
+  ])
+  check(result.meta.changes === 1, '연결 상태가 바뀌었어요. 다시 확인해 주세요.', 409)
+  return json({ current, users, version })
+}
+
+export async function api(request, db, session, command) {
+  check(session, '로그인이 필요해요.', 401)
+  const url = new URL(request.url)
+  for (let n = 0; n < 5; n++) {
+    const room = await db
+      .prepare(
+        `SELECT s.account AS current,r.owner,r.partner,r.version,r.data
+       FROM love_sessions s JOIN love_rooms r ON (s.account=r.owner OR s.account=r.partner)
+       WHERE s.digest=? AND s.expires>?`,
+      )
+      .bind(session, Date.now())
+      .first()
+    check(room, '다시 로그인해 주세요.', 401)
+    const { current, version } = room
+    if (!command) {
+      if (
+        url.searchParams.get('v') === String(version) &&
+        request.headers.get('x-mongdol-me') === current
+      )
+        return new Response(null, {
+          status: 204,
+          headers: { 'Cache-Control': 'private, no-store' },
+        })
+      return json({ current, version, ...JSON.parse(room.data) })
     }
-    // Compare-and-swap ensures two phones can edit different fields at once.
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const row = await env.DB.prepare('SELECT version, data FROM mongdol WHERE id = 1').first()
-      const data = row ? JSON.parse(row.data) : { members: [], users: {} }
-      const version = row?.version ?? 0
-      const snapshot = view(data, id, version)
-      if (!write) {
-        if (
-          snapshot.current &&
-          url.searchParams.get('v') === String(version) &&
-          request.headers.get('x-mongdol-me') === snapshot.current
-        )
-          return new Response(null, {
-            status: 204,
-            headers: { 'Cache-Control': 'private, no-store' },
-          })
-        return json(snapshot)
-      }
-      apply(data, id, command)
-      const saved = JSON.stringify(data)
-      check(saved.length < 450000, '저장 공간이 가득 찼어요.')
-      const result = row
-        ? await env.DB.prepare(
-            'UPDATE mongdol SET data = ?, version = version + 1 WHERE id = 1 AND version = ?',
-          )
-            .bind(saved, version)
-            .run()
-        : await env.DB.prepare('INSERT OR IGNORE INTO mongdol (id, version, data) VALUES (1, 1, ?)')
-            .bind(saved)
-            .run()
-      if (result.meta.changes === 1) return json(view(data, id, version + 1))
+    if (command.type === 'connect') {
+      await limit(db, 'connect', current, 10)
+      return connect(db, room, current, command)
     }
-    throw new Problem('동시에 바뀐 내용이 있어요. 다시 시도해 주세요.', 409)
-  } catch (e) {
-    if (e instanceof Problem) return json({ error: e.message }, e.status)
-    return json({ error: '저장소와 연결하지 못했어요. 다시 시도해 주세요.' }, 503)
+    const data = JSON.parse(room.data)
+    apply(data, current, command)
+    const result = await db
+      .prepare('UPDATE love_rooms SET data=?,version=version+1 WHERE owner=? AND version=?')
+      .bind(serialize(data), room.owner, version)
+      .run()
+    if (result.meta.changes === 1) return json({ current, version: version + 1, ...data })
   }
+  throw new Problem('동시에 바뀐 내용이 있어요. 다시 시도해 주세요.', 409)
 }

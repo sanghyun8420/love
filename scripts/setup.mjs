@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process'
-import { personalKeys } from './keys.mjs'
 import { fileURLToPath } from 'node:url'
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
@@ -15,9 +14,6 @@ if (execFileSync('git', ['ls-files', '.private', '.dev.vars', '.env'], { encodin
 const savedKeys = gh('secret', 'list', '--repo', repo, '--json', 'name', '--jq', '.[].name').split(
   '\n',
 )
-if (!savedKeys.includes('MONGDOL_KEYS')) {
-  execFileSync('gh', ['secret', 'set', 'MONGDOL_KEYS', '--repo', repo], { input: personalKeys() })
-}
 for (const key of ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']) {
   if (!savedKeys.includes(key)) {
     console.log(key + ' 값을 이 컴퓨터에서 입력해 주세요.')
