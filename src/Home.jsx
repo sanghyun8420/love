@@ -11,7 +11,7 @@ import {
   Heart,
 } from 'lucide-react'
 import { Stone, Love, Book, Smile, Jewel, stones } from './Art'
-import { activities, moods, foods, rewardRules, displayDate } from './model'
+import { activities, activityLimit, moods, foods, rewardRules, displayDate } from './model'
 
 export const symbols = {
   '보고 싶어': '💌',
@@ -24,6 +24,9 @@ export const symbols = {
   바빠: '⏳',
   '쉬는 중': '🍵',
   '자는 중': '💤',
+  '게임 중': '🎮',
+  '밥 먹는 중': '🍚',
+  기타: '✏️',
   딸기: '🍓',
   주먹밥: '🍙',
   푸딩: '🍮',
@@ -34,7 +37,7 @@ export const symbols = {
 export function SymbolIcon({ value }) {
   if (value === '공부 중') return <Book />
   if (value === '기분 좋아') return <Smile />
-  return <span aria-hidden="true">{symbols[value]}</span>
+  return <span aria-hidden="true">{Object.hasOwn(symbols, value) ? symbols[value] : '💬'}</span>
 }
 
 export function Home({ me, other, db, open, action, go }) {
@@ -93,9 +96,16 @@ export function Home({ me, other, db, open, action, go }) {
           const status = person.activity || (i ? '활동 미설정' : '활동 설정')
           return (
             <div className={'pet p' + i} key={i}>
-              <button className="bubble" onClick={() => open(i ? 'care1' : 'status')}>
+              <button
+                className={
+                  'bubble ' +
+                  (person.activity && !activities.includes(status) ? 'custom-bubble' : '')
+                }
+                title={status}
+                onClick={() => open(i ? 'care1' : 'status')}
+              >
                 {person.activity && <SymbolIcon value={status} />}
-                {status}
+                <span className="activity-text">{status}</span>
                 {!i && <Pencil size={14} />}
               </button>
               <button
@@ -131,49 +141,99 @@ export function Home({ me, other, db, open, action, go }) {
   )
 }
 
-export function Status({ me, change, close }) {
+export function Status({ me, change, close, saving, notify }) {
+  const initial = me.activity && !activities.includes(me.activity) ? me.activity : ''
+  const [custom, setCustom] = useState(!!initial)
+  const [text, setText] = useState(initial)
+  function chooseActivity(value) {
+    setCustom(false)
+    change({ activity: value === me.activity ? '' : value })
+  }
+  async function finish(e) {
+    e.preventDefault()
+    if (saving) return
+    if (custom) {
+      if (!text.trim()) return notify('지금 하는 일을 적어 주세요.')
+      if (text.trim() !== me.activity && !(await change({ activity: text.trim() }))) return
+    }
+    close()
+  }
   return (
-    <>
+    <form className="status-form" onSubmit={finish}>
       <h2>내 상태</h2>
       <p>기분은 돌멩이 표정으로, 활동은 말풍선으로 보여요.</p>
-      {[
-        ['지금 기분', moods, 'mood'],
-        ['지금 하는 일', activities, 'activity'],
-      ].map(([title, list, key]) => (
-        <section key={key}>
-          <h3>
-            {title}
-            {key === 'activity' && (
-              <button className="text" onClick={() => change({ activity: '' })}>
-                활동 해제
-              </button>
-            )}
-          </h3>
-          <div className="grid">
-            {list.map((value) => (
-              <button
-                key={value}
-                className={'tile ' + (me[key] === value ? 'chosen' : '')}
-                onClick={() => change({ [key]: value === me.activity ? '' : value })}
-              >
-                {key === 'mood' ? <Stone {...me} mood={value} /> : <SymbolIcon value={value} />}
-                {value}
-              </button>
-            ))}
-          </div>
-        </section>
-      ))}
-      <button className="primary" onClick={close}>
+      <h3>지금 기분</h3>
+      <div className="grid">
+        {moods.map((value) => (
+          <button
+            type="button"
+            key={value}
+            aria-pressed={me.mood === value}
+            className={'tile ' + (me.mood === value ? 'chosen' : '')}
+            onClick={() => change({ mood: value })}
+          >
+            <Stone {...me} mood={value} />
+            {value}
+          </button>
+        ))}
+      </div>
+      <h3>
+        지금 하는 일
+        <button className="text" type="button" onClick={() => chooseActivity('')}>
+          활동 해제
+        </button>
+      </h3>
+      <div className="grid activities">
+        {[...activities, '기타'].map((value) => {
+          const isCustom = value === '기타'
+          const selected = isCustom ? custom : !custom && me.activity === value
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={selected}
+              className={'tile ' + (selected ? 'chosen' : '')}
+              onClick={() => {
+                if (isCustom) setCustom(true)
+                else chooseActivity(value)
+              }}
+            >
+              <SymbolIcon value={value} />
+              {value}
+            </button>
+          )
+        })}
+      </div>
+      {custom && (
+        <label className="custom-activity">
+          직접 입력{' '}
+          <small>
+            {text.length}/{activityLimit}
+          </small>
+          <input
+            name="activity"
+            maxLength={activityLimit}
+            required
+            autoFocus={!initial}
+            autoComplete="off"
+            placeholder="예) 친구랑 산책 중"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+      )}
+      <button className="primary" disabled={!!saving || (custom && !text.trim())}>
         완료
       </button>
-    </>
+    </form>
   )
 }
 
-export function Care({ me, person, side, open, play, send, saving, notify, close }) {
+export function Care({ me, person, side, open, play, send, notify }) {
+  const [sent, setSent] = useState(0)
   async function summon() {
     if (await send({ type: 'summon' })) {
-      close()
+      setSent((n) => n + 1)
       notify(person.name + ' 님에게 소환 알림을 보냈어요.')
     }
   }
@@ -183,9 +243,9 @@ export function Care({ me, person, side, open, play, send, saving, notify, close
         <Stone {...person} side={side} />
       </div>
       <h2 className="center">{person.pet}</h2>
-      <div className="summary">
-        {[person.mood, person.activity].filter(Boolean).map((s) => (
-          <span key={s}>
+      <div className="summary expressions">
+        {[person.mood, person.activity].filter(Boolean).map((s, i) => (
+          <span key={i}>
             <SymbolIcon value={s} />
             {s}
           </span>
@@ -213,14 +273,19 @@ export function Care({ me, person, side, open, play, send, saving, notify, close
           </button>
         </>
       ) : (
-        <button className="primary" disabled={!!saving} onClick={summon}>
+        <button className="primary" onClick={summon}>
           <BellRing size={18} />
           {person.gender === '여성' || (!person.gender && me.gender === '남성')
             ? '여자친구'
             : person.gender === '기타'
               ? '짝꿍'
               : '남자친구'}{' '}
-          소환
+          소환{' '}
+          {sent > 0 && (
+            <span aria-hidden="true" className="sent-count">
+              × {sent}
+            </span>
+          )}
         </button>
       )}
       <button className="text snoop" onClick={() => open('info' + side)}>

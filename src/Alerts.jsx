@@ -1,76 +1,184 @@
 import React, { useEffect, useState } from 'react'
-import { BellRing } from 'lucide-react'
+import { BellRing, X } from 'lucide-react'
 import { Love } from './Art'
 
-export function Alerts({ me }) {
+const supportsPush =
+  'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window
+const ios =
+  /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+const installFirst =
+  ios && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches
+const permissionHelp = ios
+  ? '아이폰 설정에서 알림을 열고 몽돌의 알림을 허용한 뒤 다시 눌러 주세요.'
+  : '브라우저의 사이트 설정에서 이 사이트의 알림을 허용한 뒤 다시 눌러 주세요.'
+
+function preference(code, value) {
+  try {
+    const key = 'mongdol-push-' + code
+    if (value) localStorage.setItem(key, value)
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+async function request(body) {
+  const response = await fetch('/api/push', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+    ...(body && {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-mongdol': '1' },
+      body: JSON.stringify(body),
+    }),
+  })
+  const data = await response.json()
+  if (!response.ok) throw Error(data.error)
+  return data
+}
+async function subscribe(reg, publicKey, old) {
+  const subscription =
+    old ||
+    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey }))
+  await request({ enabled: true, endpoint: subscription.endpoint })
+}
+
+export function useNotifications(code, notify) {
   const [config, set] = useState(null)
   const [busy, wait] = useState(false)
   const [message, warn] = useState('')
+  const [hidden, hide] = useState(false)
+  const [attempt, retry] = useState(0)
   useEffect(() => {
-    let mounted = true
+    let active = true
+    set(null)
+    warn('')
+    if (!code) return
+    const choice = preference(code)
+    hide(choice === 'later' || choice === 'off')
+    if (!supportsPush || installFirst) return
     async function load() {
-      if (!('serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window))
-        return warn(
-          '휴대폰 알림은 지원하는 브라우저에서 켤 수 있어요. 아이폰에서는 홈 화면에 추가한 뒤 앱을 열어 주세요.',
-        )
-      const registration = await navigator.serviceWorker.register('/sw.js')
-      const r = await fetch('/api/push')
-      if (!r.ok) throw Error()
-      const data = await r.json()
-      const sub = await registration.pushManager.getSubscription()
-      if (mounted)
-        set({ ...data, enabled: data.enabled && !!sub && Notification.permission === 'granted' })
+      const ready = navigator.serviceWorker
+        .register('/sw.js', { updateViaCache: 'none' })
+        .then(() => navigator.serviceWorker.ready)
+      const [data, reg] = await Promise.all([request(), ready])
+      const old = await reg.pushManager.getSubscription()
+      if (!active) return
+      let enabled = data.enabled && !!old && Notification.permission === 'granted'
+      if (!enabled && choice === 'on' && old && Notification.permission === 'granted') {
+        await subscribe(reg, data.publicKey, old)
+        enabled = true
+      }
+      if (active) {
+        if (enabled) preference(code, 'on')
+        set({ ...data, reg, enabled })
+      }
     }
-    load().catch(() =>
-      warn('기기 알림 설정을 불러오지 못했어요. 앱 안에서는 알림을 받을 수 있어요.'),
-    )
+    load().catch(() => {
+      if (active) warn('알림 설정을 불러오지 못했어요. 연결을 확인해 주세요.')
+    })
     return () => {
-      mounted = false
+      active = false
     }
-  }, [])
+  }, [code, attempt])
   async function toggle() {
+    if (busy) return
+    if (!config) {
+      retry((n) => n + 1)
+      return
+    }
+    const enabled = !config.enabled
     wait(true)
     warn('')
     try {
-      const enabled = !config.enabled
-      if (enabled && (await Notification.requestPermission()) !== 'granted')
-        return warn('기기 또는 브라우저 설정에서 이 사이트의 알림을 허용해 주세요.')
-      const reg = await navigator.serviceWorker.ready
-      const old = await reg.pushManager.getSubscription()
-      const sub = enabled
-        ? old ||
-          (await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: config.publicKey,
-          }))
-        : null
-      const r = await fetch('/api/push', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-mongdol': '1' },
-        body: JSON.stringify({ enabled, endpoint: sub?.endpoint }),
-      })
-      const data = await r.json()
-      if (!r.ok) return warn(data.error)
-      if (!enabled && old) await old.unsubscribe()
+      if (
+        enabled &&
+        Notification.permission !== 'granted' &&
+        (await Notification.requestPermission()) !== 'granted'
+      ) {
+        warn(permissionHelp)
+        notify('알림 권한을 허용해 주세요.')
+        return
+      }
+      const old = await config.reg.pushManager.getSubscription()
+      if (enabled) await subscribe(config.reg, config.publicKey, old)
+      else {
+        await request({ enabled: false })
+        if (old) await old.unsubscribe().catch(() => {})
+      }
+      preference(code, enabled ? 'on' : 'off')
+      hide(true)
       set({ ...config, enabled })
+      notify(enabled ? '이 기기에서 소환 알림을 켰어요.' : '이 기기에서 소환 알림을 껐어요.')
     } catch {
-      warn('기기 알림을 설정하지 못했어요. 알림 권한과 인터넷 연결을 확인해 주세요.')
+      warn('알림을 설정하지 못했어요. 기기 권한과 인터넷 연결을 확인해 주세요.')
+      notify('알림 설정에서 다시 시도해 주세요.')
     } finally {
       wait(false)
     }
   }
+  function dismiss() {
+    hide(true)
+    preference(code, 'later')
+  }
+  const help = installFirst
+    ? 'Safari에서 홈 화면에 추가하고, 홈 화면의 몽돌 아이콘으로 열어 주세요.'
+    : !supportsPush
+      ? '이 브라우저는 기기 알림을 지원하지 않아요. 앱 안에서 소환을 확인할 수 있어요.'
+      : Notification.permission === 'denied'
+        ? permissionHelp
+        : message
+  return { busy, enabled: !!config?.enabled, ready: !!config, hidden, help, toggle, dismiss }
+}
+
+export function QuickAlerts({ push, open }) {
+  if (push.hidden || push.enabled || (!push.ready && !push.help)) return null
+  return (
+    <div className="quick-alerts">
+      <button disabled={push.busy} onClick={() => (push.help ? open('alerts') : push.toggle())}>
+        <BellRing size={16} />
+        {push.busy ? '설정 중…' : push.help ? '소환 알림 설정' : '소환 알림 켜기'}
+      </button>
+      <button disabled={push.busy} onClick={push.dismiss} aria-label="알림 설정 안내 닫기">
+        <X size={16} />
+      </button>
+    </div>
+  )
+}
+
+export function Alerts({ me, push, open }) {
   return (
     <>
       <h2>알림</h2>
-      {config && (
-        <button className="secondary" onClick={toggle} disabled={busy}>
-          <BellRing size={18} />
-          소환 알림 {config.enabled ? '끄기' : '켜기'}
+      {installFirst ? (
+        <button className="secondary" onClick={() => open('install')}>
+          홈 화면에 추가하는 방법
         </button>
+      ) : (
+        supportsPush && (
+          <button
+            className="secondary"
+            onClick={push.toggle}
+            disabled={push.busy || (!push.ready && !push.help)}
+          >
+            <BellRing size={18} />
+            {push.busy
+              ? '설정 중…'
+              : !push.ready
+                ? push.help
+                  ? '다시 시도'
+                  : '알림 설정 확인 중…'
+                : push.enabled
+                  ? '소환 알림 끄기'
+                  : '소환 알림 켜기'}
+          </button>
+        )
       )}
-      <p>
-        {message ||
-          '이 기기에서 소환 알림을 켜면 앱이 닫혀 있어도 받을 수 있어요. 다시 로그인하면 알림을 다시 켜 주세요.'}
+      <p role="status">
+        {push.help ||
+          (push.enabled
+            ? '앱이 닫혀 있어도 이 기기에서 소환 알림을 받아요.'
+            : '짝꿍이 소환할 때 이 기기로 알림을 받아 보세요.')}
       </p>
       {me.notices.length ? (
         me.notices.map((n) => (

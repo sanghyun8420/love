@@ -353,8 +353,19 @@ test('only the partner receives summons, device endpoints stay private and expir
   assert.equal(url, endpoint)
   assert.match(opts.headers.authorization, /^vapid t=/)
   assert.equal(opts.body, undefined)
-  await call('couple', { type: 'summon' }, a.cookie, 429)
-  assert.equal(post.mock.callCount(), 1)
+  const again = await call('couple', { type: 'summon' }, a.cookie)
+  assert.equal(post.mock.callCount(), 2)
+  assert.notEqual(again.users[b.code].summoned.key, recipient.users[b.code].summoned.key)
+  assert.equal(again.users[b.code].summoned.count, 2)
+  assert.equal(again.users[b.code].notices.filter((n) => n.includes('소환')).length, 1)
+  await call('couple', { type: 'edit', patch: { unread: false } }, b.cookie)
+  const fresh = await call('couple', { type: 'summon' }, a.cookie)
+  assert.equal(fresh.users[b.code].summoned.count, 1)
+  assert.equal(post.mock.callCount(), 3)
+  await call('push', { enabled: false }, b.cookie)
+  await call('couple', { type: 'summon' }, a.cookie)
+  assert.equal(post.mock.callCount(), 3)
+  await call('push', { endpoint }, b.cookie)
   await call('logout', {}, b.cookie)
   assert.equal(sql.prepare('SELECT COUNT(*) AS count FROM love_devices').get().count, 0)
   assert.equal((await call('push', null, a.cookie)).enabled, false)
@@ -376,4 +387,27 @@ test('existing couples get the first daily question without losing their setting
   assert.equal(right.users[b.code].pet, '콩이')
   assert.equal(left.users[a.code].gems, 0)
   assert.equal(right.daily.entries[0].title, prompts[0])
+})
+
+test('activities can be preset, custom, updated by either partner or cleared', async () => {
+  const { call, register } = local()
+  const a = await register('play1'),
+    b = await register('play2')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  const update = (activity, status = 200) =>
+    call('couple', { type: 'edit', patch: { activity } }, a.cookie, status)
+  for (const activity of [
+    '게임 중',
+    '밥 먹는 중',
+    '  연습실에서 기타 치는 중 🎸  ',
+    '가'.repeat(20),
+    '',
+  ]) {
+    await update(activity)
+    const partner = await call('couple', null, b.cookie)
+    assert.equal(partner.users[a.code].activity, activity.trim())
+    assert.equal(partner.users[b.code].activity, '')
+  }
+  for (const invalid of ['가'.repeat(21), '   ', '둘\n셋', 123, ['게임 중']])
+    await update(invalid, 400)
 })

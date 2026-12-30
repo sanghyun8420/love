@@ -5,7 +5,7 @@ import {
   editProfile,
   foods,
   moods,
-  activities,
+  activityLimit,
   themes,
   hats,
   today,
@@ -75,7 +75,6 @@ function apply(data, current, command, now) {
     const options = {
       accessory: hats,
       theme: themes,
-      activity: ['', ...activities],
       mood: moods,
       color: stoneColors,
       gender: ['', '여성', '남성', '기타'],
@@ -85,6 +84,11 @@ function apply(data, current, command, now) {
       if (Object.hasOwn(options, k)) {
         check(options[k].includes(v))
         patch[k] = v
+        if (k === 'unread' && me.summoned) patch.summoned = { ...me.summoned, seen: true }
+      } else if (k === 'activity') {
+        const activity = v === '' ? '' : label(v, activityLimit)
+        check(!/[\u0000-\u001f\u007f\u2028\u2029]/u.test(activity), '활동은 한 줄로 입력해 주세요.')
+        patch.activity = activity
       } else if (k === 'start' || k === 'birth') patch[k] = k === 'birth' && v === '' ? '' : day(v)
       else if (k === 'school' || k === 'home') patch[k] = label(v, 80, true)
       else if (k === 'pet' || k === 'name') patch[k] = label(v, k === 'name' ? 8 : 6)
@@ -119,13 +123,12 @@ function apply(data, current, command, now) {
     reward = 'submitAnswer'
   } else if (command.type === 'summon') {
     check(partner, '먼저 짝꿍과 연결해 주세요.')
-    check(
-      !partner.summoned || Date.now() - partner.summoned.time >= 30000,
-      '30초 뒤에 다시 소환할 수 있어요.',
-      429,
-    )
-    partner.summoned = { key: crypto.randomUUID(), time: Date.now() }
-    notice(partner, me.name + ' 님이 소환했어요. 돌멩이가 기다리고 있어요!')
+    const previous = partner.summoned
+    const count = previous && !previous.seen && partner.unread ? (previous.count ?? 1) + 1 : 1
+    const message = me.name + ' 님이 소환했어요!' + (count > 1 ? ' × ' + count : '')
+    if (previous?.message) partner.notices = partner.notices.filter((n) => n !== previous.message)
+    partner.summoned = { key: crypto.randomUUID(), time: Date.now(), count, message, seen: false }
+    notice(partner, message)
   } else if (command.type === 'saveEvent' || command.type === 'removeEvent') {
     updateCalendar(data, me, command)
     notice(

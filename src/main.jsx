@@ -13,7 +13,8 @@ import {
 import { Jewel, Love } from './Art'
 import { Home, Status, Care, Bath, Fridge, Gems, StoneInfo, StoneColor } from './Home'
 import { Calendar, EventForm } from './Calendar'
-import { Alerts } from './Alerts'
+import { Alerts, QuickAlerts, useNotifications } from './Alerts'
+import { previousView, useUpdates } from './updates'
 import { DailyForm } from './Daily'
 import { Shop, Questions, QuestionForm } from './Tabs'
 import { Install, InstallOffer } from './Install'
@@ -71,9 +72,10 @@ function App() {
   useEffect(() => {
     if (welcome) history.replaceState(null, '', location.pathname)
   }, [welcome])
-  const [tab, setTab] = useState(0)
+  const [view] = useState(previousView)
+  const [tab, setTab] = useState(view.tab)
   const [draft, setDraft] = useState(null)
-  const [dailyMode, showDaily] = useState(false)
+  const [dailyMode, showDaily] = useState(view.dailyMode)
   const [toast, setToast] = useState('')
   const [action, animate] = useState(null)
   const timer = useRef(),
@@ -83,6 +85,8 @@ function App() {
     setToast(s)
     timer.current = setTimeout(() => setToast(''), 2200)
   }
+  const push = useNotifications(db?.current, notify)
+  useUpdates({ busy: !!saving || push.busy, tab, dailyMode })
   const lastSummon = useRef()
   useEffect(() => {
     if (!db?.current) return
@@ -92,9 +96,10 @@ function App() {
       key &&
       key !== lastSummon.current &&
       me.unread &&
+      !me.summoned.seen &&
       (lastSummon.current !== undefined || Date.now() - me.summoned.time < 300000)
     ) {
-      notify(db.users[me.partner].name + ' 님이 소환했어요! 💌')
+      notify((me.summoned.message || db.users[me.partner].name + ' 님이 소환했어요!') + ' 💌')
     }
     lastSummon.current = key
   }, [db])
@@ -167,6 +172,7 @@ function App() {
     days,
     now,
     dailyMode,
+    push,
     showDaily,
     draft,
   }
@@ -281,6 +287,7 @@ function App() {
       ) : (
         <Home {...shared} action={action} />
       )}
+      {!tab && other && <QuickAlerts push={push} open={open} />}
       <nav aria-label="하단 메뉴">
         {tabs.map(([Icon, label], i) => (
           <button key={label} aria-current={tab === i ? 'page' : undefined} onClick={() => go(i)}>

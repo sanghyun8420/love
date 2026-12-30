@@ -1,9 +1,13 @@
+self.addEventListener('install', (event) => event.waitUntil(self.skipWaiting()))
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
+
 self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification('짝꿍이 소환했어요!', {
       body: '두 돌멩이가 기다리고 있어요. 하트 탭에서 만나요.',
       icon: '/icon-192.png',
       tag: 'mongdol-summon',
+      renotify: true,
     }),
   )
 })

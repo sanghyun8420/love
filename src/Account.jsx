@@ -5,6 +5,7 @@ import {
   Check,
   ChevronRight,
   Smartphone,
+  BellRing,
   UserRound,
   HeartHandshake,
   CalendarHeart,
@@ -74,7 +75,7 @@ export function Invitation({ me, send, saving, close }) {
   )
 }
 
-export function Settings({ me, other, open }) {
+export function Settings({ me, other, open, push }) {
   return (
     <>
       <h2>설정</h2>
@@ -83,6 +84,7 @@ export function Settings({ me, other, open }) {
           [UserRound, '내 정보와 돌멩이', 'profile', me.name],
           [HeartHandshake, '커플 연결', 'pair', other?.name || '미연결'],
           [CalendarHeart, '사귄 날', 'date', displayDate(me.start)],
+          [BellRing, '알림 설정', 'alerts', push.enabled ? '켜짐' : '꺼짐'],
           [Smartphone, '홈 화면에 추가', 'install'],
         ].map(([Icon, label, path, hint]) => (
           <button key={path} className="row" onClick={() => open(path)}>

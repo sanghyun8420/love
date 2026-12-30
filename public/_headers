@@ -3,3 +3,9 @@
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   Permissions-Policy: camera=(), geolocation=(), microphone=()
+
+/
+  Cache-Control: no-cache
+
+/sw.js
+  Cache-Control: no-cache

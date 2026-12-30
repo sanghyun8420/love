@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, statSync } from 'node:fs'
 const html = readFileSync('dist/index.html', 'utf8')
 assert.ok(html.includes('id="root"'))
+assert.match(html, /<meta name="mongdol-release" content="[0-9a-f-]{36}"/)
 const paths = Array.from(html.matchAll(/(?:src|href)="(\/[^"]+)"/g), (match) => match[1])
 assert.ok(paths.some((path) => path.endsWith('.js')))
 for (const path of [

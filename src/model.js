@@ -33,7 +33,17 @@ export const foods = ['딸기', '주먹밥', '푸딩', '사과', '도넛', '피�
 export const hats = ['새싹', '꽃핀', '베레모', '왕관', '목도리', '없음']
 export const themes = ['초록 들판', '노을 들판', '포근한 방']
 export const moods = ['기분 좋아', '보고 싶어', '설레', '피곤해', '속상해', '화났어']
-export const activities = ['공부 중', '학원에 있어', '외출 중', '바빠', '쉬는 중', '자는 중']
+export const activities = [
+  '공부 중',
+  '학원에 있어',
+  '외출 중',
+  '바빠',
+  '쉬는 중',
+  '자는 중',
+  '게임 중',
+  '밥 먹는 중',
+]
+export const activityLimit = 20
 
 // Only the start date and room are shared settings.
 export function editProfile(db, patch) {
