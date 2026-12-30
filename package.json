@@ -10,6 +10,7 @@
     "setup": "node scripts/setup.mjs"
   },
   "dependencies": {
+    "@block65/webcrypto-web-push": "^2.0.0",
     "@fontsource-variable/nunito": "^6.0.1",
     "@fontsource/jua": "^6.0.1",
     "lucide-react": "^1.96.0",

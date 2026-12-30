@@ -8,7 +8,8 @@ export function useCouple(notify) {
     queue = useRef(Promise.resolve())
   async function request(command) {
     const prev = latest.current
-    const url = '/api/couple' + (!command && prev?.current ? '?v=' + prev.version : '')
+    const url =
+      '/api/couple' + (!command && prev?.current ? '?v=' + prev.version + '&day=' + prev.now : '')
     try {
       const response = await fetch(url, {
         method: command ? 'POST' : 'GET',
@@ -38,6 +39,7 @@ export function useCouple(notify) {
         else setIssue(data.error)
         return false
       }
+      if (command && data.earned) notify('보석하트 +' + data.earned + '개')
       if (!latest.current || latest.current.version <= data.version) {
         latest.current = data
         setDb(data)

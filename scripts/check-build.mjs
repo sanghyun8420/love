@@ -10,6 +10,7 @@ for (const path of [
   '/assets/mobile.png',
   '/assets/room.svg',
   '/_headers',
+  '/sw.js',
 ]) {
   assert.ok(statSync('dist' + path).size > 0)
 }

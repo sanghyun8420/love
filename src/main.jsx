@@ -10,12 +10,15 @@ import {
   Copy,
   X,
 } from 'lucide-react'
-import { Love } from './Art'
-import { Home, Status, Care, Bath, Fridge } from './Home'
-import { Calendar, Shop, Questions, QuestionForm } from './Tabs'
+import { Jewel, Love } from './Art'
+import { Home, Status, Care, Bath, Fridge, Gems, StoneInfo, StoneColor } from './Home'
+import { Calendar, EventForm } from './Calendar'
+import { Alerts } from './Alerts'
+import { DailyForm } from './Daily'
+import { Shop, Questions, QuestionForm } from './Tabs'
 import { Install, InstallOffer } from './Install'
 import { Settings, Pair, Profile, DateField } from './Account'
-import { delta, today, themes } from './model'
+import { delta, themes } from './model'
 import '@fontsource/jua'
 import '@fontsource-variable/nunito'
 import 'pretendard/dist/web/variable/pretendardvariable.css'
@@ -69,9 +72,10 @@ function App() {
     if (welcome) history.replaceState(null, '', location.pathname)
   }, [welcome])
   const [tab, setTab] = useState(0)
+  const [draft, setDraft] = useState(null)
+  const [dailyMode, showDaily] = useState(false)
   const [toast, setToast] = useState('')
   const [action, animate] = useState(null)
-  const [now, setNow] = useState(today)
   const timer = useRef(),
     effect = useRef()
   function notify(s) {
@@ -79,10 +83,21 @@ function App() {
     setToast(s)
     timer.current = setTimeout(() => setToast(''), 2200)
   }
+  const lastSummon = useRef()
   useEffect(() => {
-    const ticker = setInterval(() => setNow(today()), 30000)
-    return () => clearInterval(ticker)
-  }, [])
+    if (!db?.current) return
+    const me = db.users[db.current]
+    const key = me.summoned?.key || ''
+    if (
+      key &&
+      key !== lastSummon.current &&
+      me.unread &&
+      (lastSummon.current !== undefined || Date.now() - me.summoned.time < 300000)
+    ) {
+      notify(db.users[me.partner].name + ' 님이 소환했어요! 💌')
+    }
+    lastSummon.current = key
+  }, [db])
   const lastEvent = useRef()
   useEffect(() => {
     if (!db?.current) return
@@ -102,16 +117,19 @@ function App() {
   if (!db?.current) return <Auth db={db} issue={issue} />
   const me = db.users[db.current],
     other = db.users[me.partner]
+  const now = db.now
   const days = delta(now, me.start) + 1
   function change(patch) {
     return send({ type: 'edit', patch })
   }
-  function open(next) {
+  function open(next, details) {
+    if (next === 'schedule') setDraft(details)
     if (next === 'alerts') change({ unread: false })
     setPage(next)
   }
   const close = () => open('')
-  const go = (n) => {
+  const go = (n, daily = false) => {
+    showDaily(daily)
     setToast('')
     animate(null)
     setTab(n)
@@ -148,14 +166,26 @@ function App() {
     copy,
     days,
     now,
+    dailyMode,
+    showDaily,
+    draft,
   }
   if (welcome && !other)
     return <Welcome {...shared} toast={toast} close={() => setWelcome(false)} />
   function modal() {
+    if (page.startsWith('info')) return <StoneInfo {...shared} />
     if (page.startsWith('care')) return <Care {...shared} />
     if (page.startsWith('feed')) return <Fridge {...shared} />
     if (page.startsWith('bath')) return <Bath {...shared} />
     switch (page) {
+      case 'schedule':
+        return <EventForm {...shared} />
+      case 'gems':
+        return <Gems {...shared} />
+      case 'color':
+        return <StoneColor {...shared} />
+      case 'dailyAdd':
+        return <DailyForm {...shared} />
       case 'status':
         return <Status {...shared} />
       case 'question':
@@ -183,21 +213,7 @@ function App() {
           </form>
         )
       case 'alerts':
-        return (
-          <>
-            <h2>알림</h2>
-            {me.notices.length ? (
-              me.notices.map((n) => (
-                <p className="row" key={n}>
-                  <Love />
-                  {n}
-                </p>
-              ))
-            ) : (
-              <p>아직 알림이 없어요.</p>
-            )}
-          </>
-        )
+        return <Alerts {...shared} />
       default:
         return null
     }
@@ -207,13 +223,22 @@ function App() {
       <InstallOffer />
       <div className="field landscape" />
       <header>
-        <button className="startmark" aria-label="사귄 날 변경" onClick={() => open('date')}>
-          <time dateTime={me.start}>{me.start.replaceAll('-', '.')}</time>
+        <button
+          className="startmark"
+          aria-label={'D+' + days + ' 기념일 달력 열기'}
+          onClick={() => go(1)}
+        >
+          <Love />
+          D+{days}
         </button>
         {other ? (
-          <button className="linked" onClick={() => open('pair')}>
-            <Love />
-            우리 둘
+          <button
+            className="linked"
+            onClick={() => open('gems')}
+            aria-label={'보석하트 ' + me.gems + '개'}
+          >
+            <Jewel />
+            {me.gems}
           </button>
         ) : (
           <div className="codepill">

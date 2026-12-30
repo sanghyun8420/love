@@ -4,6 +4,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { readFileSync, readdirSync } from 'node:fs'
 import worker from './worker.js'
 
+import { prompts } from './prompts.js'
+import { schedule } from './daily.js'
+import { anniversary, today, add } from '../src/model.js'
+
 function local() {
   const sql = new DatabaseSync(':memory:')
   for (const name of readdirSync('drizzle')
@@ -17,6 +21,7 @@ function local() {
       return {
         bind(...args) {
           return {
+            all: async () => ({ results: statement.all(...args) }),
             first: async () => statement.get(...args),
             run: () => ({ meta: statement.run(...args) }),
           }
@@ -212,4 +217,163 @@ test('두 기기가 동시에 답해도 처음 제출한 답 하나만 저장', 
     stored.users[a.code].questions,
     replies.find((r) => r.status === 'fulfilled').value.users[a.code].questions,
   )
+})
+
+test('365 different prompts, one per KST day, custom questions defer rather than replace originals', async (t) => {
+  assert.equal(prompts.length, 365)
+  assert.equal(new Set(prompts).size, 365)
+  const start = '2027-01-10'
+  assert.equal(schedule({ start, custom: [] }, add(start, 500)).length, 365)
+  const { register, call } = local()
+  const time = Date.parse(start + 'T14:59:59Z')
+  const clock = t.mock.method(Date, 'now', () => time)
+  const a = await register('today1'),
+    b = await register('today2')
+  await call('couple', { type: 'dailyAdd', title: '미리' }, a.cookie, 400)
+  const link = await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  const answer = { type: 'dailyAnswer', date: start, text: '비밀 답변' }
+  assert.equal(link.daily.entries.length, 1)
+  assert.equal(link.daily.entries[0].title, prompts[0])
+  assert.ok(!JSON.stringify(link).includes(prompts[1]))
+  const saved = await call('couple', answer, a.cookie)
+  assert.equal(saved.earned, 3)
+  await call('couple', answer, a.cookie, 409)
+  await call('couple', { ...answer, date: add(start, 1) }, b.cookie, 400)
+  const hidden = await call('couple', null, b.cookie)
+  assert.equal(hidden.daily.entries[0].replied, true)
+  assert.ok(!JSON.stringify(hidden).includes(answer.text))
+  const shown = await call('couple', { ...answer, text: '다른 답' }, b.cookie)
+  assert.equal(shown.daily.entries[0].theirs, answer.text)
+  const custom = await call('couple', { type: 'dailyAdd', title: '나중에 여는 질문' }, a.cookie)
+  const next = add(start, 1)
+  assert.equal(custom.daily.queued[0].date, next)
+  assert.equal(custom.daily.entries[0].theirs, '다른 답')
+  assert.ok(!JSON.stringify(await call('couple', null, b.cookie)).includes('나중에 여는 질문'))
+  const url = 'couple?v=' + custom.version + '&day=' + start
+  const h = { 'x-mongdol-me': a.code }
+  await call(url, null, a.cookie, 204, h)
+  clock.mock.mockImplementation(() => time + 1000)
+  assert.equal(today(), next)
+  const tomorrow = await call(url, null, a.cookie, 200, h)
+  assert.equal(tomorrow.daily.entries.length, 2)
+  assert.equal(tomorrow.daily.entries[1].title, '나중에 여는 질문')
+  assert.equal(tomorrow.daily.entries[0].mine, answer.text)
+  clock.mock.mockImplementation(() => time + 86401000)
+  assert.equal((await call('couple', null, b.cookie)).daily.entries[2].title, prompts[1])
+})
+
+test('anniversaries, shared calendar edits, conflict checks and isolated rooms', async () => {
+  assert.equal(anniversary('2024-02-29', 'year-1').date, '2025-02-28')
+  assert.equal(anniversary('2023-04-20', 'year-1').date, '2024-04-20')
+  assert.equal(anniversary('2026-11-30', 'day-486').date, add('2026-11-30', 485))
+  const { register, call } = local()
+  const a = await register('cal1'),
+    b = await register('cal2'),
+    c = await register('cal3')
+  const event = {
+    type: 'saveEvent',
+    title: '생일 파티',
+    date: '2028-02-29',
+    annual: true,
+    time: '13:20',
+    memo: '케이크',
+  }
+  await call('couple', event, a.cookie, 400)
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  await call('couple', { ...event, time: '32:00' }, a.cookie, 400)
+  await call('couple', { ...event, date: '2027-02-29' }, a.cookie, 400)
+  const added = (await call('couple', event, a.cookie)).calendar[0]
+  assert.equal(added.time, event.time)
+  assert.equal((await call('couple', null, b.cookie)).calendar[0].memo, event.memo)
+  assert.deepEqual((await call('couple', null, c.cookie)).calendar, [])
+  const edited = { ...added, type: 'saveEvent', title: '생일 저녁' }
+  const changed = (await call('couple', edited, b.cookie)).calendar[0]
+  assert.equal(changed.title, edited.title)
+  await call('couple', edited, a.cookie, 409)
+  const deleted = await call('couple', { ...changed, type: 'removeEvent' }, a.cookie)
+  assert.deepEqual(deleted.calendar, [])
+  await call('couple', { ...event, id: 'day-486' }, b.cookie)
+  assert.equal((await call('couple', null, a.cookie)).calendar[0].id, 'day-486')
+})
+
+test('hearts are earned on the server, with daily limits and atomic purchases', async () => {
+  const { call, register } = local()
+  const a = await register('earn1'),
+    b = await register('earn2')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  await call('couple', { type: 'edit', patch: { gems: 1000 } }, a.cookie, 400)
+  const buy = { type: 'stock', item: '푸딩' }
+  await call('couple', buy, a.cookie, 400)
+  const wash = { type: 'care', kind: 'wash', target: b.code }
+  for (let i = 1; i <= 4; i++) {
+    const state = await call('couple', wash, a.cookie)
+    assert.equal(state.earned, i <= 3 ? 1 : 0)
+    assert.equal(state.users[a.code].gems, Math.min(i, 3))
+  }
+  const results = await Promise.allSettled([1, 2].map(() => call('couple', buy, a.cookie)))
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
+  const state = await call('couple', null, a.cookie)
+  assert.equal(state.users[a.code].foods[2], 3)
+  assert.equal(state.users[a.code].gems, 0)
+  const created = await call(
+    'couple',
+    { type: 'question', title: '내 별명', answer: '캔디' },
+    a.cookie,
+  )
+  assert.equal(created.earned, 2)
+  const id = created.users[a.code].questions[0].id
+  assert.equal(
+    (await call('couple', { type: 'submitAnswer', id, text: '캔디' }, b.cookie)).earned,
+    2,
+  )
+})
+
+test('only the partner receives summons, device endpoints stay private and expire at logout', async (t) => {
+  const { call, register, sql } = local()
+  const a = await register('push1'),
+    b = await register('push2')
+  await call('push', null, '', 401)
+  await call('couple', { type: 'summon' }, a.cookie, 400)
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/test_only'
+  const settings = await call('push', null, b.cookie)
+  assert.match(settings.publicKey, /^[\w-]{87}$/)
+  assert.ok(!settings.privateKey)
+  await call('push', { endpoint: 'https://example.org/not-a-push-service' }, b.cookie, 400)
+  await call('push', { endpoint }, b.cookie)
+  const post = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 201 }))
+  const notified = await call('couple', { type: 'summon' }, a.cookie)
+  assert.ok(!JSON.stringify(notified).includes(endpoint))
+  assert.ok(notified.users[b.code].unread)
+  const recipient = await call('couple', null, b.cookie)
+  assert.match(recipient.users[b.code].notices[0], /소환/)
+  assert.ok(!JSON.stringify(recipient).includes(endpoint))
+  assert.equal(post.mock.callCount(), 1)
+  const [url, opts] = post.mock.calls[0].arguments
+  assert.equal(url, endpoint)
+  assert.match(opts.headers.authorization, /^vapid t=/)
+  assert.equal(opts.body, undefined)
+  await call('couple', { type: 'summon' }, a.cookie, 429)
+  assert.equal(post.mock.callCount(), 1)
+  await call('logout', {}, b.cookie)
+  assert.equal(sql.prepare('SELECT COUNT(*) AS count FROM love_devices').get().count, 0)
+  assert.equal((await call('push', null, a.cookie)).enabled, false)
+})
+
+test('existing couples get the first daily question without losing their settings', async () => {
+  const { call, register, sql } = local()
+  const a = await register('oldroom1'),
+    b = await register('oldroom2')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  const room = JSON.parse(sql.prepare('SELECT data FROM love_rooms WHERE owner=?').get(a.code).data)
+  delete room.daily
+  delete room.users[a.code].gems
+  room.users[b.code].pet = '콩이'
+  sql.prepare('UPDATE love_rooms SET data=? WHERE owner=?').run(JSON.stringify(room), a.code)
+  const [left, right] = await Promise.all([a, b].map((user) => call('couple', null, user.cookie)))
+  assert.equal(left.daily.entries.length, 1)
+  assert.equal(left.version, right.version)
+  assert.equal(right.users[b.code].pet, '콩이')
+  assert.equal(left.users[a.code].gems, 0)
+  assert.equal(right.daily.entries[0].title, prompts[0])
 })

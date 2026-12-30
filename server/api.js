@@ -1,4 +1,18 @@
-import { editProfile, foods, moods, activities, themes, hats } from '../src/model.js'
+import { dailyView, dailyAction } from './daily.js'
+import { updateCalendar } from './calendar.js'
+import { pushSummon } from './push.js'
+import {
+  editProfile,
+  foods,
+  moods,
+  activities,
+  themes,
+  hats,
+  today,
+  prices,
+  rewardRules,
+  stoneColors,
+} from '../src/model.js'
 import { Problem, check, label, day, json } from './common.js'
 import { limit } from './auth.js'
 
@@ -7,7 +21,7 @@ function questionId(author, question, index) {
   return question.id ?? `legacy-${author.code}-${index}`
 }
 
-function roomResponse(current, version, data) {
+function roomResponse(current, version, data, now, earned = 0) {
   const users = {}
   for (const [code, user] of Object.entries(data.users)) {
     const questions = user.questions.map((question, index) => {
@@ -16,19 +30,45 @@ function roomResponse(current, version, data) {
       if (code !== current && !submission) return brief
       return { ...brief, answer, submission }
     })
-    users[code] = { ...user, questions }
+    users[code] = { gems: 0, ...user, questions }
   }
-  return json({ current, version, users, event: data.event })
+  return json({
+    current,
+    version,
+    users,
+    event: data.event,
+    now,
+    earned,
+    calendar: data.calendar ?? [],
+    daily: dailyView(data.daily, users[current], now),
+  })
 }
 
 function comparable(text) {
   return text.normalize('NFC').replace(/\s+/gu, '').toLowerCase()
 }
 
-function apply(data, current, command) {
+function notice(person, message) {
+  person.notices = [message, ...person.notices.filter((n) => n !== message)].slice(0, 12)
+  person.unread = true
+}
+
+function award(me, kind, now) {
+  const [, value, limit] = rewardRules[kind]
+  if (me.rewards?.date !== now) me.rewards = { date: now }
+  const count = me.rewards[kind] || 0
+  if (count >= limit) return 0
+  me.rewards[kind] = count + 1
+  me.gems = (me.gems ?? 0) + value
+  return value
+}
+
+function apply(data, current, command, now) {
   const { users } = data
   const me = users[current]
   const patch = {}
+  let reward
+  const partner = users[me.partner]
   if (command.type === 'edit') {
     const input = command.patch
     check(input && typeof input === 'object')
@@ -37,7 +77,7 @@ function apply(data, current, command) {
       theme: themes,
       activity: ['', ...activities],
       mood: moods,
-      color: ['구름', '크림', '딸기', '민트'],
+      color: stoneColors,
       gender: ['', '여성', '남성', '기타'],
       unread: [false],
     }
@@ -51,6 +91,7 @@ function apply(data, current, command) {
       else throw new Problem('수정할 수 없는 항목이에요.')
     }
   } else if (command.type === 'question') {
+    reward = 'question'
     patch.questions = [
       ...me.questions,
       {
@@ -74,11 +115,37 @@ function apply(data, current, command) {
       time: Date.now(),
     }
     const message = me.name + ' 님이 문제에 답했어요.'
-    author.notices = [message, ...author.notices.filter((n) => n !== message)].slice(0, 12)
-    author.unread = true
-    return
+    notice(author, message)
+    reward = 'submitAnswer'
+  } else if (command.type === 'summon') {
+    check(partner, '먼저 짝꿍과 연결해 주세요.')
+    check(
+      !partner.summoned || Date.now() - partner.summoned.time >= 30000,
+      '30초 뒤에 다시 소환할 수 있어요.',
+      429,
+    )
+    partner.summoned = { key: crypto.randomUUID(), time: Date.now() }
+    notice(partner, me.name + ' 님이 소환했어요. 돌멩이가 기다리고 있어요!')
+  } else if (command.type === 'saveEvent' || command.type === 'removeEvent') {
+    updateCalendar(data, me, command)
+    notice(
+      partner,
+      me.name +
+        (command.type === 'removeEvent'
+          ? ' 님이 일정을 삭제했어요.'
+          : ' 님이 달력에 일정을 저장했어요.'),
+    )
+  } else if (command.type === 'dailyAdd' || command.type === 'dailyAnswer') {
+    dailyAction(data.daily, me, command, now)
+    if (command.type === 'dailyAnswer') {
+      reward = 'dailyAnswer'
+      notice(partner, me.name + ' 님이 하루 퀴즈에 답했어요.')
+    }
   } else if (command.type === 'stock') {
     check(foods.includes(command.item))
+    const price = prices[foods.indexOf(command.item)]
+    check((me.gems ?? 0) >= price, '보석하트가 부족해요. 돌멩이를 돌봐 주세요.')
+    patch.gems = me.gems - price
     patch.foods = [...me.foods]
     patch.foods[foods.indexOf(command.item)]++
   } else if (command.type === 'care') {
@@ -90,9 +157,11 @@ function apply(data, current, command) {
       patch.foods = [...me.foods]
       patch.foods[n]--
     } else check(kind === 'pat' || kind === 'wash')
+    reward = foods.includes(kind) ? 'feed' : kind
     data.event = { target, kind, key: crypto.randomUUID(), time: Date.now() }
   } else throw new Problem('지원하지 않는 요청이에요.')
   data.users = editProfile({ current, users }, patch).users
+  return reward ? award(data.users[current], reward, now) : 0
 }
 
 function serialize(data) {
@@ -121,6 +190,8 @@ async function connect(db, room, current, command) {
   other.notices.unshift(me.name + ' 님과 연결됐어요.')
   other.unread = true
   const users = { [current]: me, [code]: other }
+  const now = today()
+  const data = { users, daily: { start: now, answers: {}, custom: [] } }
   const version = Math.max(target.version, room.version) + 1
   // Both snapshots must still be solo rooms at the observed revisions.
   // D1 runs the update and retirement of the second room atomically.
@@ -130,7 +201,7 @@ async function connect(db, room, current, command) {
         `UPDATE love_rooms SET partner=?,version=?,data=? WHERE owner=? AND partner IS NULL AND version=?
      AND EXISTS(SELECT 1 FROM love_rooms WHERE owner=? AND partner IS NULL AND version=?)`,
       )
-      .bind(current, version, serialize({ users }), code, target.version, current, room.version),
+      .bind(current, version, serialize(data), code, target.version, current, room.version),
     db
       .prepare(
         `DELETE FROM love_rooms WHERE owner=? AND partner IS NULL
@@ -139,10 +210,10 @@ async function connect(db, room, current, command) {
       .bind(current, code, current),
   ])
   check(result.meta.changes === 1, '연결 상태가 바뀌었어요. 다시 확인해 주세요.', 409)
-  return roomResponse(current, version, { users })
+  return roomResponse(current, version, data, now)
 }
 
-export async function api(request, db, session, command) {
+export async function api(request, db, session, command, ctx) {
   check(session, '로그인이 필요해요.', 401)
   const url = new URL(request.url)
   for (let n = 0; n < 5; n++) {
@@ -156,28 +227,40 @@ export async function api(request, db, session, command) {
       .first()
     check(room, '다시 로그인해 주세요.', 401)
     const { current, version } = room
-    if (!command) {
+    const now = today()
+    const data = JSON.parse(room.data)
+    // Set a shared first quiz day for couples who linked before the feature shipped.
+    const initDaily = room.partner && !data.daily
+    if (initDaily) data.daily = { start: now, answers: {}, custom: [] }
+    if (!command && !initDaily) {
       if (
         url.searchParams.get('v') === String(version) &&
+        (!url.searchParams.has('day') || url.searchParams.get('day') === now) &&
         request.headers.get('x-mongdol-me') === current
       )
         return new Response(null, {
           status: 204,
           headers: { 'Cache-Control': 'private, no-store' },
         })
-      return roomResponse(current, version, JSON.parse(room.data))
+      return roomResponse(current, version, data, now)
     }
-    if (command.type === 'connect') {
+    if (command?.type === 'connect') {
       await limit(db, 'connect', current, 10)
       return connect(db, room, current, command)
     }
-    const data = JSON.parse(room.data)
-    apply(data, current, command)
+    const earned = command ? apply(data, current, command, now) : 0
     const result = await db
       .prepare('UPDATE love_rooms SET data=?,version=version+1 WHERE owner=? AND version=?')
       .bind(serialize(data), room.owner, version)
       .run()
-    if (result.meta.changes === 1) return roomResponse(current, version + 1, data)
+    if (result.meta.changes === 1) {
+      if (command?.type === 'summon') {
+        const task = pushSummon(db, data.users[current].partner, url.origin).catch(() => {})
+        if (ctx?.waitUntil) ctx.waitUntil(task)
+        else await task
+      }
+      return roomResponse(current, version + 1, data, now, earned)
+    }
   }
   throw new Problem('동시에 바뀐 내용이 있어요. 다시 시도해 주세요.', 409)
 }

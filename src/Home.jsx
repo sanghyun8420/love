@@ -1,7 +1,17 @@
-import React from 'react'
-import { ChevronRight, Pencil, Plus } from 'lucide-react'
-import { Stone, Love, Book, Smile } from './Art'
-import { activities, moods, foods } from './model'
+import React, { useState } from 'react'
+import {
+  ChevronRight,
+  Pencil,
+  Plus,
+  Mail,
+  MailCheck,
+  BellRing,
+  Palette,
+  Search,
+  Heart,
+} from 'lucide-react'
+import { Stone, Love, Book, Smile, Jewel, stones } from './Art'
+import { activities, moods, foods, rewardRules, displayDate } from './model'
 
 export const symbols = {
   '보고 싶어': '💌',
@@ -27,26 +37,44 @@ export function SymbolIcon({ value }) {
   return <span aria-hidden="true">{symbols[value]}</span>
 }
 
-export function Home({ me, other, days, open, action, go }) {
-  const milestone = Math.ceil(days / 100) * 100
+export function Home({ me, other, db, open, action, go }) {
+  const daily = db.daily?.entries.find((q) => q.date === db.now)
   return (
     <main className="home">
-      <button className="together" onClick={() => go(1)} aria-label="기념일 달력 열기">
+      <div className="together">
         <div className="couple">
-          {me.name}
+          <span>{me.name}</span>
           <Love />
-          {other?.name || '짝꿍'}
+          <span>{other?.name || '짝꿍'}</span>
         </div>
-        <div className="day">
-          <strong className={days > 9999 ? 'long' : ''}>{days}</strong>일째
-        </div>
-        <div className="since">
-          {milestone === days
-            ? '오늘은 우리의 기념일!'
-            : milestone + '일까지 ' + (milestone - days) + '일'}{' '}
-          <ChevronRight size={16} />
-        </div>
-      </button>
+        {other && (
+          <button className="home-letter" onClick={() => go(3, true)} aria-label="하루 퀴즈 열기">
+            <span>{daily?.mine ? <MailCheck size={22} /> : <Mail size={22} />}</span>
+            <div>
+              <b>하루 퀴즈</b>
+              <small>
+                {!daily
+                  ? '지난 질문 돌아보기'
+                  : daily.theirs
+                    ? '둘의 답변 보기'
+                    : daily.mine
+                      ? '짝꿍의 답변을 기다려요'
+                      : daily.replied
+                        ? '짝꿍이 먼저 답했어요'
+                        : '오늘의 질문이 도착했어요'}
+              </small>
+            </div>
+            <ChevronRight size={18} />
+          </button>
+        )}
+        {!other && (
+          <button className="home-letter" onClick={() => open('pair')}>
+            <Heart size={18} />
+            초대코드로 연결하기
+            <ChevronRight size={16} />
+          </button>
+        )}
+      </div>
       <div className="pets">
         {other && (
           <div className="floating">
@@ -62,11 +90,11 @@ export function Home({ me, other, days, open, action, go }) {
               </button>
             )
           const effect = action?.target === i && action
-          const status = person.activity || person.mood
+          const status = person.activity || (i ? '활동 미설정' : '활동 설정')
           return (
             <div className={'pet p' + i} key={i}>
               <button className="bubble" onClick={() => open(i ? 'care1' : 'status')}>
-                <SymbolIcon value={status} />
+                {person.activity && <SymbolIcon value={status} />}
                 {status}
                 {!i && <Pencil size={14} />}
               </button>
@@ -107,7 +135,7 @@ export function Status({ me, change, close }) {
   return (
     <>
       <h2>내 상태</h2>
-      <p>활동을 선택하면 기분 대신 말풍선에 보여요.</p>
+      <p>기분은 돌멩이 표정으로, 활동은 말풍선으로 보여요.</p>
       {[
         ['지금 기분', moods, 'mood'],
         ['지금 하는 일', activities, 'activity'],
@@ -128,7 +156,7 @@ export function Status({ me, change, close }) {
                 className={'tile ' + (me[key] === value ? 'chosen' : '')}
                 onClick={() => change({ [key]: value === me.activity ? '' : value })}
               >
-                <SymbolIcon value={value} />
+                {key === 'mood' ? <Stone {...me} mood={value} /> : <SymbolIcon value={value} />}
                 {value}
               </button>
             ))}
@@ -142,7 +170,13 @@ export function Status({ me, change, close }) {
   )
 }
 
-export function Care({ person, side, open, play }) {
+export function Care({ me, person, side, open, play, send, saving, notify, close }) {
+  async function summon() {
+    if (await send({ type: 'summon' })) {
+      close()
+      notify(person.name + ' 님에게 소환 알림을 보냈어요.')
+    }
+  }
   return (
     <>
       <div className="mini">
@@ -159,20 +193,40 @@ export function Care({ person, side, open, play }) {
       </div>
       <div className="grid">
         <button className="tile" onClick={() => play('pat')}>
-          <span>🫳🏻</span>쓰다듬기
+          <span aria-hidden="true">🫳🏻</span>쓰다듬기
         </button>
         <button className="tile" onClick={() => open('bath' + side)}>
-          <span>🫧</span>샤워
+          <span aria-hidden="true">🫧</span>샤워
         </button>
         <button className="tile" onClick={() => open('feed' + side)}>
-          <span>🍚</span>밥 먹이기
+          <span aria-hidden="true">🍚</span>밥 먹이기
         </button>
       </div>
-      {!side && (
-        <button className="primary" onClick={() => open('status')}>
-          내 상태 바꾸기
+      {!side ? (
+        <>
+          <button className="primary" onClick={() => open('status')}>
+            내 상태 바꾸기
+          </button>
+          <button className="secondary" onClick={() => open('color')}>
+            <Palette size={18} />
+            색깔 바꾸기
+          </button>
+        </>
+      ) : (
+        <button className="primary" disabled={!!saving} onClick={summon}>
+          <BellRing size={18} />
+          {person.gender === '여성' || (!person.gender && me.gender === '남성')
+            ? '여자친구'
+            : person.gender === '기타'
+              ? '짝꿍'
+              : '남자친구'}{' '}
+          소환
         </button>
       )}
+      <button className="text snoop" onClick={() => open('info' + side)}>
+        <Search size={16} />
+        스토킹 하기
+      </button>
     </>
   )
 }
@@ -184,8 +238,8 @@ export function Bath({ person, side, play }) {
       <div className="bath">
         <span>🚿</span>
         <Stone {...person} side={side} />
-        <span>🫧</span>
-        <span>🫧</span>
+        <span aria-hidden="true">🫧</span>
+        <span aria-hidden="true">🫧</span>
       </div>
       <button className="primary" onClick={() => play('wash')}>
         깨끗하게 씻기기
@@ -209,6 +263,102 @@ export function Fridge({ me, person, play, go }) {
       </div>
       <button className="primary" onClick={() => go(2)}>
         상점에서 채우기
+      </button>
+    </>
+  )
+}
+
+export function StoneInfo({ person, side, open }) {
+  return (
+    <>
+      <div className="mini">
+        <Stone {...person} side={side} />
+      </div>
+      <h2 className="center">{person.name}의 정보</h2>
+      <p className="center">직접 입력해 서로 공유한 정보예요.</p>
+      <dl className="profile-list">
+        {[
+          ['돌멩이', person.pet],
+          ['기분', person.mood],
+          ['활동', person.activity],
+          ['생일', person.birth && displayDate(person.birth)],
+          ['성별', person.gender],
+          ['학교', person.school],
+          ['집', person.home],
+        ]
+          .filter(([, v]) => v)
+          .map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+      </dl>
+      {!side && (
+        <button className="primary" onClick={() => open('profile')}>
+          내 정보 수정
+        </button>
+      )}
+    </>
+  )
+}
+export function StoneColor({ me, change, saving, close }) {
+  const [color, set] = useState(me.color)
+  return (
+    <>
+      <h2>돌멩이 색깔</h2>
+      <div className="mini">
+        <Stone {...me} color={color} />
+      </div>
+      <div className="swatches">
+        {stones.map((c) => (
+          <button
+            key={c}
+            className={'tile ' + (color === c ? 'chosen' : '')}
+            aria-pressed={color === c}
+            onClick={() => set(c)}
+          >
+            <Stone color={c} />
+            {c}
+          </button>
+        ))}
+      </div>
+      <button
+        className="primary"
+        disabled={!!saving}
+        onClick={async () => {
+          if (await change({ color })) close()
+        }}
+      >
+        이 색으로 바꾸기
+      </button>
+    </>
+  )
+}
+export function Gems({ me, db, go }) {
+  const earned = me.rewards?.date === db.now ? me.rewards : {}
+  return (
+    <>
+      <h2>보석하트</h2>
+      <div className="balance">
+        <Jewel />
+        {me.gems}개
+      </div>
+      <p>
+        돌멩이를 돌보고 서로에게 답하면 내 보석하트가 쌓여요. 횟수는 한국 시간 밤 12시에 초기화돼요.
+      </p>
+      <dl className="profile-list">
+        {Object.entries(rewardRules).map(([kind, [label, value, max]]) => (
+          <div key={kind}>
+            <dt>{label}</dt>
+            <dd>
+              +{value}개　{earned[kind] || 0}/{max}회
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <button className="primary" onClick={() => go(2)}>
+        간식 사러 가기
       </button>
     </>
   )

@@ -23,6 +23,7 @@ export const makeUser = (name, code) => ({
   gender: '',
   home: '',
   theme: '초록 들판',
+  gems: 0,
   foods: [2, 2, 2, 1, 1, 1],
   questions: [],
   notices: [],
@@ -56,4 +57,31 @@ export function editProfile(db, patch) {
     users[partner.code] = partner
   }
   return { ...db, users }
+}
+
+export const prices = [1, 2, 3, 1, 2, 4]
+export const stoneColors = ['구름', '크림', '딸기', '민트', '포도', '레몬', '모카', '하늘']
+export const rewardRules = {
+  pat: ['쓰다듬기', 1, 3],
+  wash: ['샤워', 1, 3],
+  feed: ['밥 먹이기', 1, 3],
+  question: ['문제 만들기', 2, 3],
+  submitAnswer: ['문제 풀기', 2, 3],
+  dailyAnswer: ['하루 퀴즈 답하기', 3, 1],
+}
+
+export function annualDate(date, year) {
+  const candidate = year + date.slice(4)
+  return iso(new Date(candidate)) === candidate ? candidate : year + '-02-28'
+}
+export const specials = [
+  22, 50, 111, 222, 333, 444, 486, 520, 555, 666, 777, 888, 999, 1004, 1111, 2004,
+]
+export function anniversary(start, id) {
+  const [, kind, value] = /^(day|year)-([1-9]\d{0,4})$/.exec(id) || []
+  const n = Number(value)
+  if (kind === 'year' && n <= 200)
+    return { id, date: annualDate(start, Number(start.slice(0, 4)) + n), title: n + '주년' }
+  if (kind === 'day' && (specials.includes(n) || n % 100 === 0))
+    return { id, date: add(start, n - 1), title: n + '일' }
 }

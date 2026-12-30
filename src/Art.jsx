@@ -15,13 +15,35 @@ export function Love({ className = '' }) {
   )
 }
 
+export function Jewel() {
+  return (
+    <svg viewBox="0 0 32 29" className="jewel" aria-hidden="true" strokeLinejoin="round">
+      <path
+        d="M16 27L2 13V7L7 2H12L16 6L20 2H25L30 7V13Z"
+        fill="#ff7b9a"
+        stroke="#ca466a"
+        strokeWidth="1.7"
+      />
+      <path d="M3 12L8 3L12 3L16 7L10 12Z" fill="#ffcada" />
+      <path d="M16 7L21 3L25 3L29 12H22Z" fill="#ff9dbb" />
+      <path d="M3 12H10L16 26L10 20Z" fill="#f25789" />
+      <path d="M10 12L16 7L22 12L16 26Z" fill="#ffacc6" />
+      <path d="M22 12L29 12L16 26Z" fill="#e83e6c" />
+      <path d="M9 4L10 7L13 8L10 9L9 12L8 9L5 8L8 7Z" fill="white" />
+    </svg>
+  )
+}
 const colors = {
+  포도: ['#fcf8ff', '#dfcdff', '#b59bde', '#9770b5', '#53445f'],
+  레몬: ['#fffeeb', '#ffeb8a', '#eac262', '#d0974b', '#604c35'],
+  모카: ['#ffebda', '#d69972', '#ae7659', '#955841', '#4e3833'],
+  하늘: ['#ecfaff', '#a4dbff', '#77b6e5', '#538bb9', '#3e4f67'],
   구름: ['#f5f8fc', '#c2cddd', '#98a7bc', '#6d7e97', '#494856'],
   크림: ['#fffdf4', '#ffe9c8', '#e4bc96', '#c99873', '#594744'],
   딸기: ['#fff5f7', '#ffd2dc', '#e9a4bc', '#cc7596', '#59434f'],
   민트: ['#f3fffa', '#c8ebdf', '#99c5ba', '#64988a', '#414e4d'],
 }
-export const stones = Object.keys(colors)
+export { stoneColors as stones } from './model'
 
 function Accessory({ type }) {
   switch (type) {
@@ -77,7 +99,52 @@ function Accessory({ type }) {
   }
 }
 
-export function Stone({ color = '구름', accessory, side = 0, happy = false }) {
+function Eyes({ mood, n, happy }) {
+  if (happy) return <path d="M-7 2Q0 -13 7 2" fill="none" />
+  if (mood === '설레')
+    return (
+      <g stroke="#b44363" strokeWidth="2.5">
+        <path d="M0 10C-25 -7 -6 -17 0 -7C7 -17 25 -7 0 10Z" fill="#ff7090" />
+        <path d="M-8 -4L-6 -6" stroke="#fff" />
+      </g>
+    )
+  if (mood === '피곤해') return <path d="M-10 0 Q0 9 10 0" fill="none" />
+  if (mood === '보고 싶어' || mood === '속상해')
+    return (
+      <g>
+        <path
+          d={n === 1 ? 'M-8 -21Q-1 -15 7 -15' : 'M8 -21Q1 -15 -7 -15'}
+          strokeWidth="3"
+          fill="none"
+        />
+        <ellipse rx="8" ry="10" stroke="none" />
+        <g stroke="none" fill="white">
+          <circle cx="-2" cy="-4" r="3.6" />
+          <circle cx="3" cy="4" r="2" />
+        </g>
+        {mood === '속상해' && (
+          <path d="M0 9Q-13 26 0 27Q13 26 0 9Z" fill="#aee3ff" stroke="#5f9ecb" strokeWidth="2" />
+        )}
+      </g>
+    )
+  return (
+    <g>
+      {mood === '화났어' && <path d={n === 1 ? 'M-9 -7L10 -16' : 'M9 -7L-10 -16'} fill="none" />}
+      <g className="eye">
+        <ellipse rx="6" ry="8.4" stroke="none" />
+        <circle cx="-1.6" cy="-3.5" r="1.8" fill="white" stroke="none" />
+      </g>
+    </g>
+  )
+}
+export function Stone({ color = '구름', accessory, side = 0, happy = false, mood }) {
+  const mouths = {
+    '보고 싶어': 'M-6 10Q0 4 6 10',
+    속상해: 'M-11 13 Q0 0 11 13',
+    화났어: 'M-12 11L-5 7L0 11L5 7L12 11',
+    피곤해: 'M0 5a6 8 0 1 1 -0.1 0Z',
+    설레: 'M-11 6Q0 10 11 6Q0 35 -11 6Z',
+  }
   const id = useId().replaceAll(':', '')
   const [light, mid, dark, spot, outline] = colors[color]
   const shape = side
@@ -140,29 +207,20 @@ export function Stone({ color = '구름', accessory, side = 0, happy = false }) 
       >
         {[-1, 1].map((n) => (
           <g key={n} transform={`translate(${n * 37} 0)`}>
-            {happy ? (
-              <path d="M-7 2Q0 -13 7 2" fill="none" />
-            ) : (
-              <g className="eye">
-                <ellipse rx="6" ry="8.4" stroke="none" />
-                <circle cx="-1.6" cy="-3.5" r="1.8" fill="white" stroke="none" />
-              </g>
-            )}
             <g transform={`translate(${n * 17} 17)`}>
               <ellipse rx="23" ry="13" fill={`url(#${id}pink)`} stroke="none" />
               <path d="M-7 2l2 -5M0 2l2 -5M7 2l2 -5" stroke="#ef818b" strokeWidth="1.8" />
             </g>
+            <Eyes n={n} mood={mood} happy={happy} />
           </g>
         ))}
         <path
           d={
             happy
               ? 'M-11 6 Q0 10 11 6 Q8 26 -4 21 Q-10 19 -11 6Z'
-              : side
-                ? 'M-11 6 Q-7 15 0 8 Q7 15 11 6'
-                : 'M-10 6 Q0 19 10 6'
+              : mouths[mood] || (side ? 'M-11 6 Q-7 15 0 8 Q7 15 11 6' : 'M-10 6 Q0 19 10 6')
           }
-          fill={happy ? '#ff929d' : 'none'}
+          fill={happy || mood === '설레' || mood === '피곤해' ? '#ff929d' : 'none'}
           strokeWidth="4"
         />
       </g>
