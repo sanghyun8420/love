@@ -10,6 +10,7 @@ import {
   ArrowBigLeft,
   Timer,
   RotateCcw,
+  RotateCw,
 } from 'lucide-react'
 import { Jewel } from './Art'
 import { Scores } from './Garden'
@@ -21,6 +22,10 @@ import {
   specs,
   startDrive,
   advanceDrive,
+  physicsVersion,
+  flipBonus,
+  wrapAngle,
+  roadPitch,
   stepMs,
 } from './drive'
 import { drawCar, drawRoad } from './roadArt'
@@ -158,7 +163,7 @@ function Garage({ garage, me, send, saving, back }) {
   )
 }
 
-function Pedal({ gas, controls }) {
+function Pedal({ gas, controls, airborne }) {
   const key = gas ? 'gas' : 'brake'
   const release = (e) => {
     if (controls.current[key] === e.pointerId) delete controls.current[key]
@@ -183,7 +188,17 @@ function Pedal({ gas, controls }) {
         if (controls.current[key] === 'key') delete controls.current[key]
       }}
     >
-      {gas ? (
+      {airborne ? (
+        gas ? (
+          <>
+            <RotateCcw /> 뒤로 회전
+          </>
+        ) : (
+          <>
+            <RotateCw /> 앞으로 회전
+          </>
+        )
+      ) : gas ? (
         <>
           <ArrowBigRight />
           가속
@@ -202,6 +217,8 @@ export function Drive(props) {
   const garage = me.garage ?? garageStart()
   const [phase, show] = useState('ready')
   const [track, choose] = useState(tracks[0].id)
+  const [airborne, setAirborne] = useState(false)
+  const [motion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)'))
   const [record, setRecord] = useState(null)
   const [savingResult, mark] = useState('')
   const liveScore = useRef(),
@@ -216,20 +233,28 @@ export function Drive(props) {
     speed = useRef(),
     gems = useRef(),
     warning = useRef(),
-    reward = useRef()
+    reward = useRef(),
+    trick = useRef()
   const running = phase === 'running'
   const busy = running || phase === 'paused' || phase === 'loading'
   const car = garage.selected,
     level = garage.levels[car]
-  function paint(s, x = s.x, lift = s.lift, brake = false) {
-    drawRoad(scene.current, s, x, lift, brake)
+  function paint(s, pose = s, brake = false, impact = 0) {
+    drawRoad(scene.current, s, pose, brake, 0, {
+      motion: !motion.matches,
+      impact: motion.matches ? 0 : impact,
+    })
     clock.current.textContent = Math.ceil((s.ticks * stepMs) / 1000) + '초'
     meters.current.textContent = Math.floor(s.x) + 'm'
     if (liveScore.current) liveScore.current.textContent = s.score.toLocaleString()
     speed.current.textContent = Math.round(s.v * 3.6) + ' km/h'
     gems.current.textContent = s.gems
     if (meter.current) {
-      meter.current.style.width = Math.min(100, 100 * s.stress) + '%'
+      const delta = wrapAngle(pose.angle - roadPitch(pose.x, s.track))
+      const percent = s.air
+        ? 50 + Math.max(-48, Math.min(48, (delta * 100) / Math.PI))
+        : Math.min(100, 100 * s.stress)
+      meter.current.style.setProperty('--position', percent + '%')
       const upcoming = s.items[s.next]
       remaining.current.textContent = upcoming
         ? (upcoming.type === 'clock' ? '시계' : '보석') +
@@ -238,7 +263,24 @@ export function Drive(props) {
           'm'
         : '결승 구간'
     }
-    warning.current.hidden = s.stress < 0.72 || !!s.over
+    const badge = warning.current
+    badge.hidden = !!s.over || (!s.air && s.stress < 0.72)
+    if (s.air) {
+      const turns = Math.floor(Math.abs(pose.angle - s.startAngle) / (2 * Math.PI))
+      badge.textContent = turns ? turns + '바퀴 회전!' : '공중 ' + s.air.toFixed(1) + '초'
+    } else if (!badge.hidden) badge.textContent = '가속을 놓아요!'
+  }
+  function announce(badge, text) {
+    badge.getAnimations().forEach((a) => a.cancel())
+    badge.textContent = text
+    badge.animate(
+      [
+        { opacity: 1 },
+        { opacity: 1, offset: 0.5 },
+        { opacity: 0, transform: motion.matches ? 'none' : 'translateY(-6px)' },
+      ],
+      1050,
+    )
   }
   async function save(cmd) {
     mark('saving')
@@ -252,7 +294,16 @@ export function Drive(props) {
     const s = r.state
     const cmd = { type: 'finishDrive', id: r.id, inputs: r.inputs, stop }
     if (s.over === 'flip') pulse('flip')
-    setRecord({ score: s.score, gems: s.gems, reason: s.over, cmd })
+    setAirborne(false)
+    setRecord({
+      score: s.score,
+      gems: s.gems,
+      reason: s.over,
+      crash: s.crash,
+      flips: s.flips,
+      jumps: s.jumps,
+      cmd,
+    })
     show('done')
     if (r.inputs) save(cmd)
     else mark('saved')
@@ -261,31 +312,20 @@ export function Drive(props) {
     if (saving) return
     run.current = null
     show('loading')
-    if (await send({ type: 'startDrive', track })) {
+    if (await send({ type: 'startDrive', track, physics: physicsVersion })) {
       setRecord(null)
       mark('')
       show('running')
     } else show('ready')
   }
   useEffect(() => {
-    if (
-      phase === 'done' &&
-      record?.reason === 'flip' &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
+    if (phase === 'done' && record?.reason === 'flip' && !motion.matches) {
       let frame
       const state = run.current.state
       const start = performance.now()
       function tumble(now) {
         const t = Math.min(1, Math.max(0, now - start) / 450)
-        drawRoad(
-          scene.current,
-          state,
-          state.x,
-          state.lift + (Math.PI - state.lift) * t * t,
-          false,
-          t,
-        )
+        drawRoad(scene.current, state, state, false, t)
         if (t < 1) frame = requestAnimationFrame(tumble)
       }
       frame = requestAnimationFrame(tumble)
@@ -309,8 +349,8 @@ export function Drive(props) {
     let raf,
       prev = performance.now(),
       acc = 0,
-      oldX = s.x,
-      oldLift = s.lift
+      landedAt = -1000
+    const previous = { x: s.x, y: s.y, angle: s.angle }
     function loop(now) {
       acc += Math.min(250, Math.max(0, now - prev))
       prev = now
@@ -318,20 +358,29 @@ export function Drive(props) {
       const pedal = brake != null || left ? '2' : gas != null || right ? '1' : '0'
       while (acc >= stepMs) {
         acc -= stepMs
-        oldX = s.x
-        oldLift = s.lift
+        previous.x = s.x
+        previous.y = s.y
+        previous.angle = s.angle
+        const wasAir = !!s.air
         r.inputs += pedal
         const item = advanceDrive(s, pedal)
+        if (wasAir !== !!s.air) setAirborne(!!s.air)
+        if (!wasAir && s.air) pulse('jump')
+        const landing = s.landing
+        if (landing && landing.time > 0.12) {
+          landedAt = now
+          pulse(landing.flips ? 'stunt' : 'touchDown')
+          if (landing.flips) {
+            const direction = landing.backward ? '뒤로' : '앞으로'
+            announce(
+              trick.current,
+              `${direction} ${landing.flips}바퀴 +${landing.flips * flipBonus}점`,
+            )
+          } else if (landing.perfect) announce(trick.current, '깔끔한 착지!')
+        }
         if (item) {
           pulse(item)
-          reward.current.textContent = item === 'gem' ? '보석하트 +1' : '시간 +5초'
-          reward.current.animate(
-            [
-              { opacity: 1, transform: 'translateY(0)' },
-              { opacity: 0, transform: 'translateY(-28px)' },
-            ],
-            950,
-          )
+          announce(reward.current, item === 'gem' ? '보석하트 +1' : '시간 +5초')
         }
         if (s.over) {
           paint(s)
@@ -339,11 +388,16 @@ export function Drive(props) {
           return
         }
       }
+      const f = acc / stepMs
       paint(
         s,
-        oldX + ((s.x - oldX) * acc) / stepMs,
-        oldLift + ((s.lift - oldLift) * acc) / stepMs,
+        {
+          x: previous.x + (s.x - previous.x) * f,
+          y: previous.y + (s.y - previous.y) * f,
+          angle: previous.angle + wrapAngle(s.angle - previous.angle) * f,
+        },
         pedal === '2',
+        Math.max(0, 1 - (now - landedAt) / 350),
       )
       raf = requestAnimationFrame(loop)
     }
@@ -390,6 +444,7 @@ export function Drive(props) {
   return (
     <section
       className="garden drive"
+      data-air={airborne}
       data-editing={busy || undefined}
       onPointerDownCapture={(e) => {
         pressed.current = e.target.closest('button')
@@ -454,10 +509,9 @@ export function Drive(props) {
           </b>
         </div>
         <b className="velocity" ref={speed} />
-        <b className="warning" hidden ref={warning}>
-          앞바퀴가 떠요! 가속을 놓아요
-        </b>
+        <b className="warning" hidden ref={warning} />
         <b className="pickup" ref={reward} />
+        <b className="pickup trick" ref={trick} />
         {phase === 'paused' && (
           <div className="race-result">
             <h3>잠시 멈췄어요</h3>
@@ -473,12 +527,23 @@ export function Drive(props) {
           <div className={'race-result ' + record.reason} role="status">
             <h3>
               {record.reason === 'flip'
-                ? '뒤로 넘어졌어요!'
+                ? {
+                    roof: '지붕으로 착지했어요!',
+                    nose: '앞으로 고꾸라졌어요!',
+                    tail: '뒤로 넘어졌어요!',
+                    wheelie: '뒤로 넘어졌어요!',
+                  }[record.crash]
                 : record.reason === 'time'
                   ? '시간이 다 됐어요!'
                   : '주행 완료'}
             </h3>
             <strong>{record.score.toLocaleString()}점</strong>
+            {record.jumps > 0 && (
+              <small>
+                점프 {record.jumps}회
+                {record.flips > 0 && ' · 회전 보너스 +' + record.flips * flipBonus + '점'}
+              </small>
+            )}
             {savingResult === 'error' ? (
               <button className="text" onClick={() => save(record.cmd)}>
                 다시 저장
@@ -493,7 +558,7 @@ export function Drive(props) {
       </div>
       {busy && (
         <div className="drive-balance">
-          <b>들림</b>
+          <b>{airborne ? '착지 각도' : '앞바퀴'}</b>
           <div>
             <i ref={meter} />
           </div>
@@ -502,8 +567,8 @@ export function Drive(props) {
       )}
       {busy ? (
         <div className="pedals">
-          <Pedal controls={controls} />
-          <Pedal controls={controls} gas />
+          <Pedal airborne={airborne} controls={controls} />
+          <Pedal airborne={airborne} controls={controls} gas />
         </div>
       ) : (
         <div className="race-actions">
@@ -533,12 +598,13 @@ export function Drive(props) {
       )}
       <p className="garden-hint">
         {busy
-          ? '오른쪽으로 가속하고 왼쪽으로 감속해요. 길게 누르면 후진해요.'
-          : '1m마다 1점 · 시계 +5초 · 보석하트 +1개'}
+          ? '손을 떼면 회전이 느려져요. 초록색에 맞춰 착지해요.'
+          : '1m당 1점 · 회전 착지 +' + flipBonus + '점 · 시계 +5초'}
       </p>
       {!busy && (
         <p className="drive-help">
-          앞바퀴가 뜨면 가속에서 손을 떼세요. 뒤로 넘어지면 주행이 끝나요. 키보드는 ←, →를 사용해요.
+          언덕에서 점프하면 왼쪽은 앞회전, 오른쪽은 뒤회전! 바퀴로 착지하면 한 바퀴마다 {flipBonus}
+          점을 받아요. 키보드는 ←, →로 조작해요.
         </p>
       )}
     </section>

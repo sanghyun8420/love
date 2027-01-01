@@ -1,4 +1,15 @@
-import { advanceDrive, startDrive, cars, tracks, upgrades, replayDrive } from '../src/drive.js'
+import { driveAction } from './drive.js'
+import {
+  road,
+  physicsVersion,
+  flipBonus,
+  advanceDrive,
+  startDrive,
+  cars,
+  tracks,
+  upgrades,
+  replayDrive,
+} from '../src/drive.js'
 import { foodGroups, menu, foods, prices } from '../src/food.js'
 import { clothes, furnishings, interior } from '../src/catalog.js'
 import { test } from 'node:test'
@@ -1151,43 +1162,91 @@ test('차고의 구매와 강화는 본인 잔액만 사용하고 중복 요청�
   })
   assert.equal(switched.users[a.code].gems, left)
 })
-test('드라이브는 과속 시 전복되고 감속 후 후진해도 보석이나 거리가 중복되지 않는다', () => {
+const firstRide = { id: '123456ab', track: 'sky', car: 'peach', level: 0 }
+test('드라이브는 낮은 속도로 언덕을 넘으면 지면을 따라가며, 고속에서는 공중에서 뒤집혀도 충돌 전까진 달린다', () => {
+  const slow = startDrive(firstRide)
+  for (let i = 0; i < 180 && slow.x < 50; i++) advanceDrive(slow, slow.v < 10 ? '1' : '0')
+  assert.ok(slow.x >= 50)
+  assert.equal(slow.jumps, 0)
   for (const car of cars)
     for (const track of tracks)
       for (const level of [0, 10]) {
-        const ride = { car: car.id, track: track.id, level, id: '123456ab' }
-        const flip = startDrive(ride)
-        for (let i = 0; i < 200 && !flip.over; i++) advanceDrive(flip, '1')
-        assert.equal(flip.over, 'flip')
-        const state = startDrive(ride)
-        let inputs = '',
-          clocks = 0
-        while (state.x < 118) {
-          const pedal = inputs.length % 45 < 32 ? '1' : '0'
-          inputs += pedal
-          if (advanceDrive(state, pedal) === 'clock') clocks++
-          assert.ok(!state.over)
-        }
-        assert.ok(clocks > 0)
-        assert.equal(state.ticks, 500 - inputs.length + clocks * 100)
-        assert.ok(state.gems >= 1)
-        for (let i = 0; i < 55; i++) {
-          inputs += '2'
-          advanceDrive(state, '2')
-        }
-        assert.ok(state.v < 0)
-        const { gems, score } = state
-        assert.ok(score > state.x)
-        while (state.x < score) {
+        const ride = { ...firstRide, car: car.id, track: track.id, level }
+        const s = startDrive(ride)
+        let peak = 0,
+          inverted = false,
+          inputs = ''
+        for (let i = 0; i < 400 && !s.over; i++) {
+          advanceDrive(s, '1')
           inputs += '1'
-          advanceDrive(state, '1')
-          assert.ok(!state.over)
+          if (s.air && !s.over) {
+            peak = Math.max(peak, s.y - road(s.x, s.track))
+            if (Math.cos(s.angle) < -0.9) inverted = true
+          }
         }
-        assert.equal(state.gems, gems)
-        assert.deepEqual(replayDrive(ride, inputs, inputs.length * 50), state)
-        while (!state.over) advanceDrive(state, '0')
-        assert.equal(state.over, 'time')
+        assert.ok(peak > 4 && inverted && s.jumps > 0)
+        assert.equal(s.over, 'flip')
+        assert.ok(s.crash)
+        assert.deepEqual(replayDrive(ride, inputs, inputs.length * 50), s)
       }
+})
+test('드라이브는 앞회전과 뒤회전 모두 바퀴로 착지할 때만 보너스를 준다', () => {
+  for (const pedal of ['0', '1', '2']) {
+    const s = startDrive(firstRide)
+    let inputs = '1'.repeat(35) + pedal.repeat(22)
+    for (const p of inputs) advanceDrive(s, p)
+    assert.ok(s.air > 1)
+    assert.equal(s.flips, 0)
+    for (let i = 0; i < 20 && s.air && !s.over; i++) {
+      advanceDrive(s, '0')
+      inputs += '0'
+    }
+    assert.equal(s.over, null)
+    assert.ok(s.landing.time > 1 && s.landing.metres > 25)
+    if (pedal !== '0') assert.ok(s.landing.perfect)
+    assert.equal(s.flips, pedal === '0' ? 0 : 1)
+    if (s.flips) assert.equal(s.landing.backward, pedal === '1')
+    assert.equal(s.score, Math.floor(s.x) + s.flips * flipBonus)
+    assert.deepEqual(replayDrive(firstRide, inputs, inputs.length * 50), s)
+  }
+  const crash = startDrive(firstRide)
+  for (let i = 0; i < 100 && !crash.over; i++) advanceDrive(crash, '1')
+  assert.equal(crash.crash, 'roof')
+  assert.equal(crash.flips, 0)
+  assert.equal(crash.score, Math.floor(crash.x))
+})
+test('드라이브는 감속 후 후진해도 보석이나 시간, 거리가 중복되지 않는다', () => {
+  const s = startDrive(firstRide)
+  let inputs = ''
+  function step(pedal) {
+    inputs += pedal
+    advanceDrive(s, pedal)
+    assert.ok(!s.over)
+  }
+  for (let i = 0; i < 220 && s.x < 122; i++) step(s.air ? '0' : '1')
+  assert.ok(s.x >= 122)
+  assert.equal(s.gems, 1)
+  assert.equal(s.ticks, 600 - inputs.length)
+  for (let i = 0; i < 225; i++) step('2')
+  assert.ok(s.v < 0 && s.x < s.items[0].x)
+  const { score } = s
+  for (let i = 0; i < 220 && s.x < score; i++) step(s.v < 10 ? '1' : '0')
+  assert.ok(s.x >= score)
+  assert.equal(s.score, score)
+  assert.equal(s.gems, 1)
+  assert.equal(s.ticks, 600 - inputs.length)
+  assert.deepEqual(replayDrive(firstRide, inputs, inputs.length * 50), s)
+  while (!s.over) advanceDrive(s, '0')
+  assert.equal(s.over, 'time')
+})
+test('업데이트 전에 이미 시작한 드라이브는 원래 규칙으로 마무리한다', () => {
+  const me = { ride: { ...firstRide, started: Date.now() - 5000 } }
+  assert.equal(
+    driveAction(me, { type: 'finishDrive', id: firstRide.id, inputs: '1'.repeat(97) }),
+    1,
+  )
+  assert.deepEqual(me.drive, { score: 61, best: 61 })
+  assert.equal(me.ride, undefined)
 })
 test('드라이브는 서버에서 주행을 다시 계산하고 결과를 한 번만 지급한다', async (t) => {
   let time = Date.parse('2027-01-10T15:00:00Z')
@@ -1196,7 +1255,14 @@ test('드라이브는 서버에서 주행을 다시 계산하고 결과를 한 �
   const a = await register('driver1'),
     b = await register('driver2')
   await call('couple', { type: 'connect', code: a.code }, b.cookie)
-  const start = { type: 'startDrive', track: 'sky', level: 10, car: 'rover' }
+  const start = {
+    type: 'startDrive',
+    track: 'sky',
+    level: 10,
+    car: 'rover',
+    physics: physicsVersion,
+  }
+  await call('couple', { ...start, physics: 1 }, a.cookie, 409)
   const { ride } = (await call('couple', start, a.cookie)).users[a.code]
   assert.equal(ride.level, 0)
   assert.equal(ride.car, 'peach')
@@ -1204,11 +1270,12 @@ test('드라이브는 서버에서 주행을 다시 계산하고 결과를 한 �
   const state = startDrive(ride)
   let inputs = ''
   while (!state.over) {
-    const pedal = inputs.length % 45 < 32 ? '1' : '0'
+    const pedal = inputs.length < 57 || !state.air ? '1' : '0'
     inputs += pedal
     advanceDrive(state, pedal)
   }
   assert.ok(state.gems > 0)
+  assert.equal(state.flips, 1)
   const finish = { type: 'finishDrive', id: ride.id, inputs, gems: 99999, score: 99999 }
   await call('couple', finish, a.cookie, 400)
   time += inputs.length * 50

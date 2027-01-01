@@ -2,6 +2,9 @@ const preference = 'mongdol-game-vibration'
 const patterns = {
   gem: [12, 28, 24],
   clock: 25,
+  jump: 10,
+  touchDown: 20,
+  stunt: [18, 25, 34],
   flip: [48, 35, 68],
   place: 14,
   star: [14, 28, 20],

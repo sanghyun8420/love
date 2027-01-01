@@ -99,19 +99,28 @@
 }
 .warning,
 .pickup {
-  top: 25%;
-  left: 50%;
-  translate: -50%;
+  top: max(49px, 21%);
+  right: 10px;
+  font-size: 13px;
   white-space: nowrap;
   color: white;
   border-radius: 12px;
   padding: 5px 10px;
   background: #b24457;
 }
+.drive[data-air='true'] .warning {
+  background: #45457ee8;
+  font-variant-numeric: tabular-nums;
+}
 .pickup {
   opacity: 0;
-  top: 51%;
+  top: max(85px, 36%);
   background: #27685c;
+}
+.pickup.trick {
+  top: max(119px, 51%);
+  background: #533f86;
+  color: #ffefaf;
 }
 .race-result {
   position: absolute;
@@ -193,6 +202,9 @@
 .pedals button:active {
   transform: translateY(4px);
   box-shadow: 0 1px #334d7142;
+}
+.drive[data-air='true'] .pedals svg {
+  fill: none;
 }
 .pedals svg {
   fill: #fffa;
@@ -370,9 +382,28 @@
 .drive-balance i {
   display: block;
   height: 100%;
-  width: 0;
+  width: var(--position, 0);
   background: linear-gradient(90deg, #65cbad, #ffc350, #f96a7c);
   border-radius: 10px;
+}
+.drive-balance b {
+  min-width: 50px;
+}
+.drive[data-air='true'] .drive-balance div {
+  position: relative;
+  overflow: visible;
+  background: linear-gradient(90deg, #f16a7e, #ffbd67 28%, #5dcb9c 28% 72%, #ffbd67 72%, #f16a7e);
+}
+.drive[data-air='true'] .drive-balance i {
+  position: absolute;
+  left: var(--position, 50%);
+  width: 9px;
+  height: 20px;
+  top: -5px;
+  transform: translateX(-50%);
+  border: 2px solid white;
+  background: #364465;
+  box-shadow: 0 1px 4px #393d7055;
 }
 .drive-balance span {
   min-width: 84px;
@@ -408,5 +439,11 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .race-result.flip {
+    animation: none;
   }
 }

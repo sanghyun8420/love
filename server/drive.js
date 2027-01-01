@@ -1,5 +1,6 @@
 import { check } from './common.js'
-import { cars, garageStart, replayDrive, tracks, upgrades } from '../src/drive.js'
+import { advanceLegacy } from './legacyDrive.js'
+import { physicsVersion, cars, garageStart, replayDrive, tracks, upgrades } from '../src/drive.js'
 
 export function garageAction(me, cmd) {
   const garage = (me.garage ??= garageStart())
@@ -34,10 +35,12 @@ export function driveAction(me, cmd) {
       tracks.some((t) => t.id === cmd.track),
       '코스를 선택해 주세요.',
     )
+    check(cmd.physics === physicsVersion, '드라이브가 업데이트됐어요. 앱을 다시 열어 주세요.', 409)
     const { selected, levels } = me.garage ?? garageStart()
     me.ride = {
       id: crypto.randomUUID(),
       started: now,
+      physics: physicsVersion,
       track: cmd.track,
       car: selected,
       level: levels[selected],
@@ -46,7 +49,12 @@ export function driveAction(me, cmd) {
   }
   const ride = me.ride
   check(ride && ride.id === cmd.id, '이미 끝났거나 다른 기기에서 시작한 주행이에요.', 409)
-  const state = replayDrive(ride, cmd.inputs, now - ride.started)
+  const state = replayDrive(
+    ride,
+    cmd.inputs,
+    now - ride.started,
+    ride.physics == null ? advanceLegacy : undefined,
+  )
   check(state && (state.over || cmd.stop === true), '주행 기록을 확인할 수 없어요.')
   me.drive = { score: state.score, best: Math.max(state.score, me.drive?.best ?? 0) }
   delete me.ride

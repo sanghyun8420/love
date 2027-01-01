@@ -1,4 +1,4 @@
-import { road } from './drive.js'
+import { road, halfAxle, hubDrop, roadPitch, contactHeight, wrapAngle } from './drive.js'
 
 const ink = '#3e435a'
 const circle = (c, x, y, r, color, edge) => {
@@ -195,44 +195,70 @@ function pickup(c, type) {
   }
   spark(c, 22, -19, 8, '#ffffbe')
 }
-export function drawRoad(
-  canvas,
-  state,
-  x = state.x,
-  lift = state.lift,
-  braking = false,
-  tumble = 0,
-) {
+// Keep both the car and the landing slope in frame. The playfield and
+// wheelbase share a scale, including during a full front or back rotation.
+export function drawRoad(canvas, state, pose = state, braking = false, tumble = 0, effects = {}) {
   const c = canvas.getContext('2d')
   c.setTransform(canvas.width / 640, 0, 0, canvas.height / 460, 0, 0)
   const { track, vehicle } = state,
     p = colors[track.id]
+  const { x } = pose
+  let { y, angle } = pose
+  const incline = roadPitch(x, track)
+  if (tumble) {
+    // Settle a wreck on the roof on the side that actually hit the ground.
+    const turn = wrapAngle(incline + Math.PI - angle)
+    angle += turn * (1 - (1 - tumble) ** 2)
+    y = contactHeight(x, angle, track, vehicle) + Math.sin(tumble * Math.PI) * 0.45
+  }
   const h = road(x, track)
-  const yAt = (u) => 323 + h * 15 - 20.66 * road(x + (u - 151) / 20.66, track)
+  const height = Math.max(0, y - h - 1.52)
+  const fast = Math.min(1, Math.abs(state.v) / 36)
+  const scale = Math.min(21 - fast * 4.6, 270 / (height + 1.52))
+  const anchor = 177
+  const impact = effects.impact || 0
+  const screenY =
+    290 - h * 2 - Math.min(128, height * scale * 0.55) + Math.sin(impact * 12) * impact * 6
+  const yAt = (u) => screenY + (y - road(x + (u - anchor) / scale, track)) * scale
   c.lineWidth = 5
   backdrop(c, x, track)
+  if (fast > 0.5 && effects.motion) {
+    c.fillStyle = '#ffffff70'
+    for (let i = 0; i < 10; i++) {
+      const u = 650 - ((x * 43 + i * 197) % 800)
+      const v = 93 + ((i * 37) % 200)
+      c.fillRect(u, v, 55 * fast, 2)
+    }
+  }
   const ground = new Path2D()
-  for (let i = -5; i < 651; i += 5) ground.lineTo(i, yAt(i))
-  ground.lineTo(650, 600)
-  ground.lineTo(-5, 600)
+  for (let i = -10; i <= 650; i += 5) ground.lineTo(i, yAt(i))
+  ground.lineTo(650, 620)
+  ground.lineTo(-10, 620)
   ground.closePath()
   c.fillStyle = p[6]
   c.fill(ground)
   c.save()
   c.clip(ground)
-  for (let i = -1; i < 26; i++) {
-    const u = i * 31 - ((x * 20.66) % 31)
-    for (let j = 0; j < 6; j++) rect(c, u, yAt(u) + 35 + 34 * j, 14, 7, 4, p[7])
+  const pitch = scale * 1.7
+  c.beginPath()
+  for (let u = -(x * scale) % pitch; u < 650; u += pitch) {
+    for (let v = yAt(u) + 34; v < 467; v += 34) c.roundRect(u, v, 12, 6, 3)
   }
+  c.fillStyle = p[7]
+  c.fill()
   c.strokeStyle = p[4]
-  c.lineWidth = 35
+  c.lineWidth = 32
   c.stroke(ground)
   c.strokeStyle = p[5]
-  c.lineWidth = 14
+  c.lineWidth = 11
   c.stroke(ground)
   c.restore()
-  for (let i = Math.max(0, Math.floor(x / 10) - 1); i <= x / 10 + 3; i++) {
-    const u = 151 + (i * 10 - x) * 20.66,
+  for (
+    let i = Math.max(0, Math.floor((x - anchor / scale) / 10));
+    i <= (x + 500 / scale) / 10;
+    i++
+  ) {
+    const u = anchor + (i * 10 - x) * scale,
       v = yAt(u)
     if (i && !(i % 5)) {
       rect(c, u, v - 64, 6, 64, 3, '#966646')
@@ -241,31 +267,61 @@ export function drawRoad(
       c.fillStyle = '#985430'
       c.font = 'bold 18px sans-serif'
       c.fillText(i * 10 + 'm', u + 3, v - 47)
+    } else if (i && roadPitch(i * 10, track) > 0.25) {
+      c.save()
+      c.translate(u, v + 11)
+      c.rotate(-roadPitch(i * 10, track))
+      c.lineWidth = 4
+      art(c, 'M-12-5L-6 0L-12 5M-3-5L3 0L-3 5M6-5L12 0L6 5', null, '#fffadb')
+      c.restore()
     } else {
       spark(c, u, v - 17, 10, '#ffda72')
       spark(c, u + 16, v - 11, 7, 'white')
     }
   }
   const item = state.items[state.next]
-  if (item && item.x < x + 27) {
-    const u = 151 + (item.x - x) * 20.66
+  if (item && item.x < x + 500 / scale) {
+    const u = anchor + (item.x - x) * scale
+    const v = Math.min(yAt(u) - 53, screenY + Math.min(135, (u - anchor) * 0.6))
     c.save()
-    c.translate(u, yAt(u) - 62 + Math.sin(x * 0.55) * 4)
+    c.translate(u, Math.max(113, v) + Math.sin(x * 0.55) * 4)
     pickup(c, item.type)
     c.restore()
   }
-  const slope = Math.atan2(yAt(213) - yAt(151), 62)
-  if (state.v > 3)
-    for (let j = 0; j < 5; j++) {
-      const t = (x * 0.42 + j / 5) % 1
-      circle(c, 132 - 80 * t, yAt(132 - 80 * t) - 14 - 10 * t, 4 + t * 9, '#fff6d685')
-    }
+  // The shadow stays on the road even while the wheels are airborne.
   c.save()
-  const pivot = 151 - 24 * tumble
-  const roof =
-    vehicle.id === 'van' ? 67 : vehicle.id === 'rover' ? 64 : vehicle.id === 'sport' ? 47 : 55
-  c.translate(pivot, yAt(pivot) - 14 - (roof - 14) * Math.sin((tumble * Math.PI) / 2) ** 2)
-  c.rotate(slope - lift)
+  c.translate(anchor, yAt(anchor) + 1)
+  c.rotate(-incline)
+  c.fillStyle = '#44285040'
+  c.beginPath()
+  c.ellipse(0, 0, (scale * 2.65) / (1 + 0.055 * height), 6, 0, 0, Math.PI * 2)
+  c.fill()
+  c.restore()
+  if (state.v > 3 && !state.air && !tumble && effects.motion)
+    for (let j = 0; j < 6; j++) {
+      const t = (x * 0.36 + j / 6) % 1
+      const u = anchor - 2 * scale - 76 * t
+      circle(c, u, yAt(u) - 12 - 14 * t, 3 + t * 8, '#fff6d68a')
+    }
+  if (impact) {
+    for (let j = 0; j < 12; j++) {
+      const side = j % 2 ? -1 : 1
+      const u = anchor + side * (33 + (100 + j * 4) * (1 - impact))
+      spark(
+        c,
+        u,
+        yAt(u) - 8 - (20 + j * 5) * Math.sin(impact * Math.PI),
+        impact * 12,
+        j % 3 ? '#ffe075' : 'white',
+      )
+    }
+  }
+  c.save()
+  c.translate(anchor, screenY)
+  c.rotate(-angle)
+  const unit = (scale * halfAxle) / 31
+  c.scale(unit, unit)
+  c.translate(-31, (hubDrop * 31) / halfAxle)
   drawCar(c, vehicle, x * 1.47, braking)
   c.restore()
 }
