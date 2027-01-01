@@ -2,6 +2,7 @@ import { driveAction } from './drive.js'
 import {
   road,
   physicsVersion,
+  liftWarning,
   flipBonus,
   advanceDrive,
   startDrive,
@@ -1163,6 +1164,61 @@ test('차고의 구매와 강화는 본인 잔액만 사용하고 중복 요청�
   assert.equal(switched.users[a.code].gems, left)
 })
 const firstRide = { id: '123456ab', track: 'sky', car: 'peach', level: 0 }
+// Feather the throttle so a test intended for airtime reaches the first jump.
+function feather(s) {
+  return s.stress < liftWarning - 0.02 ? '1' : '0'
+}
+function approach(s) {
+  let inputs = ''
+  while (!s.air && !s.over && inputs.length < 120) {
+    const pedal = feather(s)
+    inputs += pedal
+    advanceDrive(s, pedal)
+  }
+  assert.ok(s.air && !s.over)
+  return inputs
+}
+test('드라이브는 연속 가속 시 앞바퀴가 들리고 점프하기 전에 뒤집힌다', () => {
+  for (const track of tracks)
+    for (const car of cars)
+      for (let level = 0; level <= 10; level++) {
+        const ride = { ...firstRide, track: track.id, car: car.id, level }
+        const s = startDrive(ride)
+        let steps = 0,
+          warning,
+          raised = false
+        while (!s.over && steps < 60) {
+          advanceDrive(s, '1')
+          steps++
+          if (s.stress >= liftWarning) warning ??= steps
+          if (!s.over && s.lift > 0.65) raised = true
+        }
+        assert.ok(raised && steps - warning >= 7)
+        assert.equal(s.jumps, 0)
+        assert.equal(s.over, 'flip')
+        assert.equal(s.crash, 'wheelie')
+        assert.ok(s.angle >= Math.PI / 2)
+        if (!level && car.id === 'peach') {
+          assert.equal(steps, 30)
+          assert.equal(road(s.x, s.track), 0)
+        }
+        assert.deepEqual(replayDrive(ride, '1'.repeat(steps), steps * 50), s)
+      }
+})
+test('평지에서 앞바퀴가 들리면 가속을 놓거나 브레이크를 밟아 회복할 수 있다', () => {
+  const s = startDrive(firstRide)
+  for (let i = 0; i < 24; i++) advanceDrive(s, '1')
+  assert.ok(s.lift > 0.7 && s.stress >= liftWarning && !s.air)
+  const braking = structuredClone(s)
+  for (let i = 0; i < 5; i++) {
+    advanceDrive(s, '0')
+    advanceDrive(braking, '2')
+  }
+  assert.ok(braking.lift < s.lift && s.lift < 0.25)
+  assert.ok(braking.v < s.v && s.v > 0)
+  assert.ok(!braking.over && !s.over)
+  assert.ok(s.stress < liftWarning && braking.stress < liftWarning)
+})
 test('드라이브는 낮은 속도로 언덕을 넘으면 지면을 따라가며, 고속에서는 공중에서 뒤집혀도 충돌 전까진 달린다', () => {
   const slow = startDrive(firstRide)
   for (let i = 0; i < 180 && slow.x < 50; i++) advanceDrive(slow, slow.v < 10 ? '1' : '0')
@@ -1177,8 +1233,9 @@ test('드라이브는 낮은 속도로 언덕을 넘으면 지면을 따라가�
           inverted = false,
           inputs = ''
         for (let i = 0; i < 400 && !s.over; i++) {
-          advanceDrive(s, '1')
-          inputs += '1'
+          const pedal = s.air ? '1' : feather(s)
+          advanceDrive(s, pedal)
+          inputs += pedal
           if (s.air && !s.over) {
             peak = Math.max(peak, s.y - road(s.x, s.track))
             if (Math.cos(s.angle) < -0.9) inverted = true
@@ -1193,8 +1250,10 @@ test('드라이브는 낮은 속도로 언덕을 넘으면 지면을 따라가�
 test('드라이브는 앞회전과 뒤회전 모두 바퀴로 착지할 때만 보너스를 준다', () => {
   for (const pedal of ['0', '1', '2']) {
     const s = startDrive(firstRide)
-    let inputs = '1'.repeat(35) + pedal.repeat(22)
-    for (const p of inputs) advanceDrive(s, p)
+    let inputs = approach(s)
+    const turning = pedal.repeat(pedal === '2' ? 23 : 20)
+    inputs += turning
+    for (const p of turning) advanceDrive(s, p)
     assert.ok(s.air > 1)
     assert.equal(s.flips, 0)
     for (let i = 0; i < 20 && s.air && !s.over; i++) {
@@ -1210,6 +1269,7 @@ test('드라이브는 앞회전과 뒤회전 모두 바퀴로 착지할 때만 �
     assert.deepEqual(replayDrive(firstRide, inputs, inputs.length * 50), s)
   }
   const crash = startDrive(firstRide)
+  approach(crash)
   for (let i = 0; i < 100 && !crash.over; i++) advanceDrive(crash, '1')
   assert.equal(crash.crash, 'roof')
   assert.equal(crash.flips, 0)
@@ -1223,14 +1283,14 @@ test('드라이브는 감속 후 후진해도 보석이나 시간, 거리가 중
     advanceDrive(s, pedal)
     assert.ok(!s.over)
   }
-  for (let i = 0; i < 220 && s.x < 122; i++) step(s.air ? '0' : '1')
+  for (let i = 0; i < 220 && s.x < 125; i++) step(s.air ? '0' : feather(s))
   assert.ok(s.x >= 122)
   assert.equal(s.gems, 1)
   assert.equal(s.ticks, 600 - inputs.length)
-  for (let i = 0; i < 225; i++) step('2')
+  for (let i = 0; i < 270; i++) step('2')
   assert.ok(s.v < 0 && s.x < s.items[0].x)
   const { score } = s
-  for (let i = 0; i < 220 && s.x < score; i++) step(s.v < 10 ? '1' : '0')
+  for (let i = 0; i < 440 && s.x < score; i++) step(s.v < 10 ? feather(s) : '0')
   assert.ok(s.x >= score)
   assert.equal(s.score, score)
   assert.equal(s.gems, 1)
@@ -1247,6 +1307,12 @@ test('업데이트 전에 이미 시작한 드라이브는 원래 규칙으로 �
   )
   assert.deepEqual(me.drive, { score: 61, best: 61 })
   assert.equal(me.ride, undefined)
+  const airborne = { ride: { ...firstRide, physics: 2, started: Date.now() - 3500 } }
+  assert.equal(
+    driveAction(airborne, { type: 'finishDrive', id: firstRide.id, inputs: '1'.repeat(66) }),
+    0,
+  )
+  assert.deepEqual(airborne.drive, { score: 50, best: 50 })
 })
 test('드라이브는 서버에서 주행을 다시 계산하고 결과를 한 번만 지급한다', async (t) => {
   let time = Date.parse('2027-01-10T15:00:00Z')
@@ -1268,9 +1334,9 @@ test('드라이브는 서버에서 주행을 다시 계산하고 결과를 한 �
   assert.equal(ride.car, 'peach')
   assert.equal((await call('couple', null, b.cookie)).users[a.code].ride, undefined)
   const state = startDrive(ride)
-  let inputs = ''
+  let inputs = approach(state)
   while (!state.over) {
-    const pedal = inputs.length < 57 || !state.air ? '1' : '0'
+    const pedal = state.air && state.air >= 1 ? '0' : '1'
     inputs += pedal
     advanceDrive(state, pedal)
   }

@@ -23,6 +23,7 @@ import {
   startDrive,
   advanceDrive,
   physicsVersion,
+  liftWarning,
   flipBonus,
   wrapAngle,
   roadPitch,
@@ -109,13 +110,13 @@ function Garage({ garage, me, send, saving, back }) {
         {[
           ['최고 속도', 'top', 'km/h', 3.6],
           ['가속력', 'power', 'm/s²', 1],
-          ['균형 유지', 'balance', '초', 1],
+          ['평지 균형', 'balanceTime', '초', 1],
         ].map(([label, key, unit, m]) => (
           <div key={key}>
             <dt>{label}</dt>
             <dd>
-              {(current[key] * m).toFixed(1)}
-              {next && <em> → {(next[key] * m).toFixed(1)}</em>} {unit}
+              {(current[key] * m).toFixed(key === 'balanceTime' ? 2 : 1)}
+              {next && <em> → {(next[key] * m).toFixed(key === 'balanceTime' ? 2 : 1)}</em>} {unit}
             </dd>
           </div>
         ))}
@@ -264,11 +265,11 @@ export function Drive(props) {
         : '결승 구간'
     }
     const badge = warning.current
-    badge.hidden = !!s.over || (!s.air && s.stress < 0.72)
+    badge.hidden = !!s.over || (!s.air && s.stress < liftWarning)
     if (s.air) {
       const turns = Math.floor(Math.abs(pose.angle - s.startAngle) / (2 * Math.PI))
       badge.textContent = turns ? turns + '바퀴 회전!' : '공중 ' + s.air.toFixed(1) + '초'
-    } else if (!badge.hidden) badge.textContent = '가속을 놓아요!'
+    } else if (!badge.hidden) badge.textContent = '앞바퀴가 떠요! 가속을 놓아요'
   }
   function announce(badge, text) {
     badge.getAnimations().forEach((a) => a.cancel())
@@ -531,13 +532,14 @@ export function Drive(props) {
                     roof: '지붕으로 착지했어요!',
                     nose: '앞으로 고꾸라졌어요!',
                     tail: '뒤로 넘어졌어요!',
-                    wheelie: '뒤로 넘어졌어요!',
+                    wheelie: '가속하다 뒤집혔어요!',
                   }[record.crash]
                 : record.reason === 'time'
                   ? '시간이 다 됐어요!'
                   : '주행 완료'}
             </h3>
             <strong>{record.score.toLocaleString()}점</strong>
+            {record.crash === 'wheelie' && <small>앞바퀴가 들리면 가속을 잠깐 놓아요.</small>}
             {record.jumps > 0 && (
               <small>
                 점프 {record.jumps}회
@@ -598,13 +600,15 @@ export function Drive(props) {
       )}
       <p className="garden-hint">
         {busy
-          ? '손을 떼면 회전이 느려져요. 초록색에 맞춰 착지해요.'
+          ? airborne
+            ? '손을 떼면 회전이 느려져요. 초록색에 맞춰 착지해요.'
+            : '앞바퀴가 들리면 가속을 놓거나 브레이크를 밟아요.'
           : '1m당 1점 · 회전 착지 +' + flipBonus + '점 · 시계 +5초'}
       </p>
       {!busy && (
         <p className="drive-help">
-          언덕에서 점프하면 왼쪽은 앞회전, 오른쪽은 뒤회전! 바퀴로 착지하면 한 바퀴마다 {flipBonus}
-          점을 받아요. 키보드는 ←, →로 조작해요.
+          가속을 계속 누르면 평지에서도 뒤집혀요. 점프하면 왼쪽은 앞회전, 오른쪽은 뒤회전! 키보드는
+          ←, →로 조작해요.
         </p>
       )}
     </section>

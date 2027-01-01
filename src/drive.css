@@ -383,7 +383,13 @@
   display: block;
   height: 100%;
   width: var(--position, 0);
-  background: linear-gradient(90deg, #65cbad, #ffc350, #f96a7c);
+  background: #58bea0;
+}
+.drive[data-air='false'] .drive-scene:has(.warning:not([hidden])) + .drive-balance i {
+  background: #e74a64;
+}
+.drive[data-air='false'] .drive-scene:has(.warning:not([hidden])) + .drive-balance b {
+  color: #b13249;
   border-radius: 10px;
 }
 .drive-balance b {

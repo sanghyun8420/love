@@ -30,13 +30,16 @@ export const tracks = [
 ]
 export const garageStart = () => ({ selected: cars[0].id, levels: { [cars[0].id]: 0 } })
 export function specs(car, level) {
+  const balance = car.balance + level * 0.16
   return {
     top: car.top * 1.6 + level * 0.95,
     power: car.power * 2 + level * 0.55,
-    balance: car.balance + level * 0.16,
+    balance,
+    balanceTime: 1.5 + (balance - 4.4) * 0.12,
   }
 }
-export const physicsVersion = 2
+export const physicsVersion = 3
+export const liftWarning = 0.58
 export const stepMs = 50
 export const maxSamples = 2000
 const seconds = 25
@@ -66,6 +69,8 @@ const hills = [
 ]
 const period = hills.at(-1)[0]
 export function road(x, track) {
+  // Leave a level starting straight for learning throttle control.
+  x -= track.runUp ?? 12
   if (x <= 0) return 0
   const u = x % period
   let i = 1
@@ -107,7 +112,7 @@ export function contactHeight(x, angle, track, vehicle) {
   }
   return Math.max(wheels, corner(-1, roof), corner(1, roof), corner(-2.37, 0), corner(2.47, 0))
 }
-export function startDrive({ id, track, car, level }) {
+export function startDrive({ id, track, car, level, physics = physicsVersion }) {
   let seed = parseInt(id.slice(0, 8), 16)
   const roll = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const items = []
@@ -121,8 +126,10 @@ export function startDrive({ id, track, car, level }) {
     items.push({ x: line, type: 'clock' })
   }
   const vehicle = cars.find((v) => v.id === car)
+  const route = tracks.find((t) => t.id === track)
   return {
-    track: tracks.find((t) => t.id === track),
+    physics,
+    track: physics === 2 ? { ...route, runUp: 0 } : route,
     vehicle,
     ...specs(vehicle, level),
     items,
@@ -165,20 +172,35 @@ function groundStep(s, gas, brake) {
   s.x = Math.max(0, x + s.v * dt)
   if (!s.x && s.v < 0) s.v = 0
   s.recovery = Math.max(0, s.recovery - dt)
-  s.stress = Math.max(
-    0,
-    s.stress + dt * (gas ? (1 + grade * 0.6) / s.balance : brake ? -1.5 : -0.82),
-  )
-  const target = Math.max(0, s.stress - 0.48) * 3.2
-  s.lift += (target - s.lift) * (gas ? 0.07 : 0.13)
+  if (s.physics === 2) {
+    // Reproduce the previous steering for rides already in progress at release.
+    s.stress = Math.max(
+      0,
+      s.stress + dt * (gas ? (1 + grade * 0.6) / s.balance : brake ? -1.5 : -0.82),
+    )
+    const target = Math.max(0, s.stress - 0.48) * 3.2
+    s.lift += (target - s.lift) * (gas ? 0.07 : 0.13)
+  } else {
+    const load =
+      gas && s.v > 0 ? (1 + Math.max(-0.5, grade * 1.35)) / s.balanceTime : brake ? -2.8 : -1.8
+    s.stress = Math.max(0, s.stress + load * dt)
+    // Torque progressively unloads the front axle. Releasing the pedal
+    // lowers the nose, and braking transfers weight forward more quickly.
+    const lean = Math.max(0, (s.stress - 0.4) / 0.6)
+    const target = lean * Math.sqrt(lean) * 1.58
+    s.lift = target >= s.lift ? target : s.lift + (target - s.lift) * (brake ? 0.15 : 0.09)
+  }
 
   const nextGrade = gradient(s.x, track)
   const pitch = Math.atan(nextGrade)
   const angle = pitch + s.lift
+  // Once the nose passes vertical the car tips over, even at a crest.
+  const tip = s.physics !== 2 && angle >= Math.PI / 2
   // The road can push the tyres up, but cannot pull them over a crest.
   // Detach when the curvature requires more downward force than gravity.
   const curvature = (nextGrade - grade) / (s.x - x || 1)
   if (
+    !tip &&
     s.v > 11 &&
     grade > 0.035 &&
     s.v * grade < 14.2 &&
@@ -197,7 +219,7 @@ function groundStep(s, gas, brake) {
   }
   s.angle = angle
   s.y = contactHeight(s.x, angle, track, s.vehicle)
-  if (angle > 1.58) {
+  if (tip || (s.physics === 2 && angle > 1.58)) {
     s.over = 'flip'
     s.crash = 'wheelie'
   }
