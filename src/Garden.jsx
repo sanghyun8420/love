@@ -2,9 +2,9 @@ import React, { useRef, useState } from 'react'
 import { RotateCcw, Star, Trophy } from 'lucide-react'
 import { Stone } from './Art'
 import { grip, snap } from './blockTouch'
-import { shapes, size, squares } from './puzzle'
+import { shapes, size, squares, place } from './puzzle'
 
-function Piece({ id }) {
+const Piece = React.memo(function Piece({ id }) {
   const shape = shapes[id]
   const cols = Math.max(...shape.map((p) => p[0])) + 1
   const rows = Math.max(...shape.map((p) => p[1])) + 1
@@ -25,8 +25,8 @@ function Piece({ id }) {
       ))}
     </span>
   )
-}
-export function Blocks({ me, other, send, saving, open, notify }) {
+})
+export function Blocks({ me, other, send, saving, open, notify, beginMove }) {
   const g = me.game
   const [selection, choose] = useState(null)
   const [preview, setPreview] = useState(null)
@@ -43,12 +43,10 @@ export function Blocks({ me, other, send, saving, open, notify }) {
         )
       : null
   const [moving, showDrag] = useState(null)
-  const [pending, hold] = useState(null)
-  const locked = useRef(false)
-  const projected = pending?.turn === g.turn ? pending : null
+  const waiting = saving >= 6
   const flight = moving && moving.turn === g.turn && slot === moving.i ? moving : null
   function start(e, i) {
-    if (saving || locked.current || drag.current || g.over || !e.isPrimary || e.button !== 0) return
+    if (waiting || drag.current || g.over || !e.isPrimary || e.button !== 0) return
     const origin = e.currentTarget.querySelector('.shape').getBoundingClientRect()
     const [first, second] = grid.current.children
     const { left, top, width: cell } = first.getBoundingClientRect()
@@ -74,7 +72,9 @@ export function Blocks({ me, other, send, saving, open, notify }) {
     d.active = true
     const { dx, dy } = d.anchor
     const { pitch, cell } = d.box
-    d.last = snap(d.box, d.anchor, e.clientX, e.clientY, d.last)
+    const next = snap(d.box, d.anchor, e.clientX, e.clientY, d.last)
+    if (next !== null && next === d.last && squares(g.board, g.tray[d.i], next)) return
+    d.last = next
     setPreview(d.last)
     showDrag({
       turn: d.turn,
@@ -91,21 +91,15 @@ export function Blocks({ me, other, send, saving, open, notify }) {
     showDrag(null)
     setPreview(null)
   }
-  async function put(i, index) {
-    if (saving || locked.current || g.over || reset) return
+  function put(i, index) {
+    if (waiting || g.over || reset) return
     if (i === null) return notify('아래에서 조각을 먼저 골라 주세요.')
-    const cells = squares(g.board, g.tray[i], index)
-    if (!cells) return notify('빈칸에 맞춰 놓아 주세요.')
-    locked.current = true
+    const next = place(g, i, index)
+    if (!next) return notify('빈칸에 맞춰 놓아 주세요.')
     choose(null)
-    hold({ turn: g.turn, slot: i, cells, color: (g.tray[i] % 6) + 1 })
-    try {
-      if (await send({ type: 'move', turn: g.turn, slot: i, index })) setPlayed(true)
-      else choose(i)
-    } finally {
-      hold(null)
-      locked.current = false
-    }
+    setPlayed(true)
+    const show = beginMove({ type: 'move', turn: g.turn, slot: i, index })
+    show?.(next)
   }
   function end(e) {
     const d = drag.current
@@ -142,11 +136,10 @@ export function Blocks({ me, other, send, saving, open, notify }) {
             <button
               key={i}
               aria-label={Math.floor(i / size) + 1 + '행 ' + ((i % size) + 1) + '열'}
-              disabled={!!value || !!saving || reset || g.over}
+              disabled={!!value || waiting || reset || g.over}
               className={
                 'plot ' +
                 (value ? 'block b' + value : '') +
-                (projected?.cells.includes(i) ? ' block b' + projected.color : '') +
                 (fits?.includes(i) ? ' ghost b' + ((g.tray[slot] % 6) + 1) : '') +
                 (invalid?.includes(i) ? ' invalid' : '')
               }
@@ -206,7 +199,7 @@ export function Blocks({ me, other, send, saving, open, notify }) {
             aria-label={'조각 ' + (i + 1)}
             aria-pressed={slot === i}
             key={i}
-            disabled={id === null || g.over || !!saving || reset}
+            disabled={id === null || g.over || waiting || reset}
             onPointerDown={(e) => start(e, i)}
             onPointerMove={follow}
             onPointerUp={end}
@@ -217,25 +210,28 @@ export function Blocks({ me, other, send, saving, open, notify }) {
               if (!e.detail) choose(i)
             }}
           >
-            {id !== null && projected?.slot !== i ? <Piece id={id} /> : <span>✓</span>}
+            {id !== null ? <Piece id={id} /> : <span>✓</span>}
           </button>
         ))}
       </div>
       <p className="garden-hint" aria-live="polite">
-        {flight
-          ? fits
-            ? '색이 표시된 칸에 놓여요.'
-            : '빈칸으로 옮겨 주세요.'
-          : slot !== null
-            ? '하얀 점을 놓을 빈칸을 눌러 주세요.'
-            : g.combo
-              ? g.combo + '연속 줄 완성!'
-              : g.picked
-                ? '별을 모았어요! +25점'
-                : '조각을 끌어 놓거나 조각과 빈칸을 차례로 눌러요.'}
+        {waiting
+          ? '저장 중이에요…'
+          : flight
+            ? fits
+              ? '색이 표시된 칸에 놓여요.'
+              : '빈칸으로 옮겨 주세요.'
+            : slot !== null
+              ? '하얀 점을 놓을 빈칸을 눌러 주세요.'
+              : g.combo
+                ? g.combo + '연속 줄 완성!'
+                : g.picked
+                  ? '별을 모았어요! +25점'
+                  : '조각 세 개를 모두 놓으면 보석하트 +1'}
       </p>
       <details className="garden-rules">
-        <summary>점수를 올리는 방법</summary>칸마다 5점, 별을 덮으면 25점을 더 받아요. 가로줄이나
+        <summary>점수를 올리는 방법</summary>조각을 끌어서 놓거나 조각과 빈칸을 차례로 눌러요. 세
+        조각마다 보석하트 1개를 받아요. 칸마다 5점, 별을 덮으면 25점을 더 받아요. 가로줄이나
         세로줄을 채우면 줄이 사라지고 한 줄에 50점부터 받아요. 연달아 지우면 줄마다 10점씩 더
         올라가요. 세 조각을 쓰면 새 조각이 나와요. 놓을 자리가 없으면 한 판이 끝나요.
       </details>
@@ -243,7 +239,7 @@ export function Blocks({ me, other, send, saving, open, notify }) {
   )
 }
 
-export function Scores({ me, other, open, field }) {
+export const Scores = React.memo(function Scores({ me, other, open, field }) {
   return (
     <div className="scores">
       {[me, other].map((p, i) =>
@@ -273,4 +269,4 @@ export function Scores({ me, other, open, field }) {
       )}
     </div>
   )
-}
+})

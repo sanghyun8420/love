@@ -247,7 +247,10 @@ test('365 different prompts, one per KST day, custom questions defer rather than
   assert.equal(shown.daily.entries[0].theirs, answer.text)
   const custom = await call('couple', { type: 'dailyAdd', title: '나중에 여는 질문' }, a.cookie)
   const next = add(start, 1)
-  assert.equal(custom.daily.queued[0].date, next)
+  assert.equal(custom.daily.next, add(next, 1))
+  assert.deepEqual(custom.daily.queued, [])
+  assert.ok(!JSON.stringify(custom).includes('나중에 여는 질문'))
+  assert.ok(!JSON.stringify(await call('couple', null, a.cookie)).includes('나중에 여는 질문'))
   assert.equal(custom.daily.entries[0].theirs, '다른 답')
   assert.ok(!JSON.stringify(await call('couple', null, b.cookie)).includes('나중에 여는 질문'))
   const url = 'couple?v=' + custom.version + '&day=' + start
@@ -627,4 +630,92 @@ test('돌봄 알림은 낮에 동의한 기기에만 하루에 한 번 전송', 
   await call('care-check', {}, '', 204)
   await call('couple', null, a.cookie)
   assert.equal(post.mock.callCount(), 1)
+})
+
+test('게임은 한 판을 이어서 할 수 있고, 세 조각과 합치기마다 서버에서 한 번씩 지급한다', async () => {
+  const { call, register } = local()
+  const a = await register('gamer111')
+  const b = await register('gamer222')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  let data = await call('couple', null, a.cookie)
+  let board = data.users[a.code].game
+  const change = async (cmd, expect = 200) => {
+    const result = await call('couple', cmd, a.cookie, expect, {
+      'x-mongdol-game': a.code + '/' + data.version + '/' + data.now,
+    })
+    if (expect === 200) data.version = result.version
+    return result
+  }
+  for (const [slot, index] of [
+    [0, 0],
+    [1, 23],
+    [2, 40],
+  ]) {
+    const action = { type: 'move', turn: board.turn, slot, index, earned: 500, gems: 500 }
+    board = place(board, slot, index)
+    const saved = await change(action)
+    assert.deepEqual(saved.gamePatch.game, board)
+    assert.equal(saved.earned, slot === 2 ? 1 : 0)
+    assert.equal(saved.gamePatch.gems, slot === 2 ? 1 : 0)
+    assert.equal(saved.users, undefined)
+    await change(action, 409)
+  }
+  const dropped = await change({ type: 'melon', action: 'drop', turn: 0, x: 300 })
+  assert.equal(dropped.earned, 0)
+  const merged = await change({ type: 'melon', action: 'drop', turn: 1, x: 300 })
+  assert.equal(merged.earned, 1)
+  assert.equal(merged.gamePatch.gems, 2)
+  assert.equal(merged.gamePatch.rewards.fruit, 1)
+  assert.equal(merged.gamePatch.rewards.blocks, 1)
+  await change({ type: 'melon', action: 'drop', turn: 1, x: 300 }, 409)
+  const reset = await change({ type: 'melon', action: 'restart', turn: 2 })
+  assert.equal(reset.earned, 0)
+  assert.equal(reset.gamePatch.gems, 2)
+  const bought = await call('couple', { type: 'stock', item: '주먹밥' }, a.cookie)
+  assert.equal(bought.users[a.code].gems, 0)
+  assert.equal(bought.users[b.code].gems, 0)
+  assert.deepEqual(bought.users[a.code].game, board)
+})
+
+test('서버보다 뒤처진 게임 화면에는 짝꿍의 변경 사항까지 전송한다', async () => {
+  const { call, register } = local()
+  const a = await register('player1')
+  const b = await register('player2')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  const initial = await call('couple', null, a.cookie)
+  await call('couple', { type: 'edit', patch: { message: '나도 게임 중!' } }, b.cookie)
+  const updated = await call(
+    'couple',
+    { type: 'move', slot: 0, index: 0, turn: 0 },
+    a.cookie,
+    200,
+    { 'x-mongdol-game': a.code + '/' + initial.version + '/' + initial.now },
+  )
+  assert.equal(updated.users[b.code].message, '나도 게임 중!')
+  assert.equal(updated.gamePatch, undefined)
+})
+
+test('수박정원 연쇄 합치기도 과일 한 쌍당 보석하트 한 개를 준다', async () => {
+  const { call, register, sql } = local()
+  const a = await register('combo11')
+  const fromDb = () =>
+    JSON.parse(sql.prepare('SELECT data FROM love_rooms WHERE owner=?').get(a.code).data)
+  // Two cherries become a strawberry, then the two strawberries merge.
+  const first = await call('couple', { type: 'melon', action: 'drop', turn: 0, x: 300 }, a.cookie)
+  assert.equal(first.earned, 0)
+  const snapshot = fromDb()
+  const game = snapshot.users[a.code].melon
+  const state = game.state
+  const base = state.bodies[0]
+  state.bodies = [
+    { ...base, level: 1, y: 690, vy: 0 },
+    { ...base, id: 2, y: 652, vy: 0 },
+  ]
+  state.nextId = 3
+  game.current = 0
+  sql.prepare('UPDATE love_rooms SET data=? WHERE owner=?').run(JSON.stringify(snapshot), a.code)
+  const after = await call('couple', { type: 'melon', action: 'drop', turn: 1, x: 300 }, a.cookie)
+  assert.equal(after.users[a.code].melon.state.bodies.length, 1)
+  assert.equal(after.earned, 2)
+  assert.equal(after.users[a.code].gems, 2)
 })

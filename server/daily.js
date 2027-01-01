@@ -32,11 +32,12 @@ export function dailyView(daily, me, now) {
       theirs: mine ? replies[me.partner] : undefined,
     }
   })
-  const pending = daily.custom.filter((q) => q.date > now)
+  const last = daily.custom.at(-1)?.date
   return {
     entries,
-    next: add(pending.at(-1)?.date || now, 1),
-    queued: pending.filter((q) => q.author === me.code).map(({ title, date }) => ({ title, date })),
+    next: add(last > now ? last : now, 1),
+    // Older installed clients still read queued.length. Never send future titles.
+    queued: [],
   }
 }
 export function dailyAction(daily, me, command, now) {

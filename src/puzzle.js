@@ -1,3 +1,4 @@
+import { gameRandom } from './gameRandom.js'
 // Star garden. Coordinates are relative to the first occupied square (the white bud).
 export const size = 7
 export const shapes = [
@@ -102,7 +103,7 @@ export function squares(board, piece, index) {
 function stillFits(board, piece) {
   return piece !== null && board.some((_, i) => squares(board, piece, i))
 }
-export function place(game, slot, index, random = Math.random) {
+export function place(game, slot, index, random = gameRandom(game.turn)) {
   if (game.over || !Number.isInteger(slot) || slot < 0 || slot >= 3) return null
   const piece = game.tray[slot]
   const cells = squares(game.board, piece, index)

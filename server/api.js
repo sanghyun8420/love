@@ -68,21 +68,23 @@ function notice(person, message) {
   person.unread = true
 }
 
-function award(me, kind, now) {
-  const [, value, limit] = rewardRules[kind]
+function award(me, kind, now, times = 1) {
+  const [, value, limit = Infinity] = rewardRules[kind]
   if (me.rewards?.date !== now) me.rewards = { date: now }
   const count = me.rewards[kind] || 0
-  if (count >= limit) return 0
-  me.rewards[kind] = count + 1
-  me.gems = (me.gems ?? 0) + value
-  return value
+  const credited = Math.max(0, Math.min(times, limit - count))
+  if (!credited) return 0
+  me.rewards[kind] = count + credited
+  me.gems = (me.gems ?? 0) + credited * value
+  return credited * value
 }
 
 function apply(data, current, command, now) {
   const { users } = data
   const me = users[current]
   const patch = {}
-  let reward
+  let reward,
+    times = 1
   const partner = users[me.partner]
   if (command.type === 'edit') {
     const input = command.patch
@@ -140,11 +142,21 @@ function apply(data, current, command, now) {
     patch.melon =
       command.action === 'restart' ? orchard(previous) : turn(previous, command.action, command.x)
     check(patch.melon, '이 과일을 놓을 수 없어요.')
+    if (command.action !== 'restart') {
+      // Every merge replaces two bodies with one, including chain reactions.
+      times =
+        (previous.state?.bodies.length ?? 0) +
+        (command.action === 'drop' ? 1 : 0) -
+        patch.melon.state.bodies.length
+      if (times > 0) reward = 'fruit'
+    }
   } else if (command.type === 'move' || command.type === 'restart') {
     const game = me.game || fresh()
     check(command.turn === game.turn, '게임판이 바뀌었어요. 다시 확인해 주세요.', 409)
     patch.game = command.type === 'restart' ? fresh(game) : place(game, command.slot, command.index)
     check(patch.game, '여기에는 놓을 수 없어요.')
+    if (command.type === 'move' && game.tray.filter((v) => v !== null).length === 1)
+      reward = 'blocks'
   } else if (command.type === 'submitAnswer') {
     const author = users[me.partner]
     const question = author?.questions.find(
@@ -202,7 +214,7 @@ function apply(data, current, command, now) {
     data.event = { target, kind, key: crypto.randomUUID(), time: Date.now() }
   } else throw new Problem('지원하지 않는 요청이에요.')
   data.users = editProfile({ current, users }, patch).users
-  return reward ? award(data.users[current], reward, now) : 0
+  return reward ? award(data.users[current], reward, now, times) : 0
 }
 
 function serialize(data) {
@@ -308,6 +320,27 @@ export async function api(request, db, session, command, ctx) {
         const task = pushSummon(db, data.users[current].partner, url.origin).catch(() => {})
         if (ctx?.waitUntil) ctx.waitUntil(task)
         else await task
+      }
+      // Only send a game delta if the caller has this exact room snapshot.
+      // A concurrent partner edit or a new day requires the full view.
+      const field = command?.type === 'move' ? 'game' : command?.type === 'melon' ? 'melon' : null
+      if (
+        field &&
+        !initDaily &&
+        !initCare &&
+        request.headers.get('x-mongdol-game') === current + '/' + version + '/' + now
+      ) {
+        const user = data.users[current]
+        return json({
+          current,
+          version: version + 1,
+          earned,
+          gamePatch: {
+            [field]: user[field],
+            gems: user.gems ?? 0,
+            rewards: user.rewards,
+          },
+        })
       }
       return roomResponse(current, version + 1, data, now, earned)
     }

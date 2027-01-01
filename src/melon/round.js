@@ -1,3 +1,4 @@
+import { gameRandom } from '../gameRandom.js'
 import { FruitWorld } from './physics.js'
 import { FRUITS } from './fruits.js'
 export function orchard(last) {
@@ -35,6 +36,9 @@ export function turn(game, action, x) {
   if (!world || !startTurn(world, game, action, x)) return null
   let frames = 0
   while (advance(world, ++frames)) {}
+  return finishTurn(game, world, action)
+}
+export function finishTurn(game, world, action) {
   return {
     ...game,
     state: world.serialize(),
@@ -43,6 +47,6 @@ export function turn(game, action, x) {
     best: Math.max(game.best, world.score),
     ...(action === 'shake'
       ? { shakes: game.shakes - 1 }
-      : { current: game.next, next: Math.floor(Math.random() * 5) }),
+      : { current: game.next, next: Math.floor(gameRandom(game.turn)() * 5) }),
   }
 }

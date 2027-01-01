@@ -437,15 +437,14 @@ export function Gems({ me, db, go }) {
         <Jewel />
         {me.gems}개
       </div>
-      <p>
-        돌멩이를 돌보고 서로에게 답하면 내 보석하트가 쌓여요. 횟수는 한국 시간 밤 12시에 초기화돼요.
-      </p>
+      <p>게임 보상은 횟수 제한 없이 쌓여요. 오늘의 횟수는 한국 시간 밤 12시에 초기화돼요.</p>
       <dl className="profile-list">
         {Object.entries(rewardRules).map(([kind, [label, value, max]]) => (
           <div key={kind}>
             <dt>{label}</dt>
             <dd>
-              +{value}개　{earned[kind] || 0}/{max}회
+              +{value}개　{earned[kind] || 0}
+              {max ? '/' + max : ''}회
             </dd>
           </div>
         ))}

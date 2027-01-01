@@ -1,57 +1,85 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Blocks, Scores } from './Garden'
 import { FRUITS, drawFruit } from './melon/fruits.js'
-import { advance, restore, startTurn } from './melon/round'
+import { advance, restore, startTurn, finishTurn } from './melon/round'
 import { RotateCcw, MoveHorizontal } from 'lucide-react'
 
+// Cache each fruit's vector art once per canvas, then rotate the bitmap for
+// each body. Rerasterizing every path and gradient dominated busy boards.
+function makePainter(ctx) {
+  const images = []
+  return (level, x, y, r, angle = 0) => {
+    let img = images[level]
+    if (!img) {
+      img = document.createElement('canvas')
+      const extent = Math.ceil(r * 1.42)
+      img.width = img.height = extent * 4
+      drawFruit(img.getContext('2d'), level, extent * 2, extent * 2, r * 2)
+      images[level] = img
+    }
+    const edge = img.width / 4
+    ctx.save()
+    ctx.translate(x, y)
+    if (angle) ctx.rotate(angle)
+    ctx.drawImage(img, -edge, -edge, 2 * edge, 2 * edge)
+    ctx.restore()
+  }
+}
+
 function Melon(props) {
-  const { me, send, saving } = props
+  const { me, send, saving, beginMove } = props
   const game = me.melon
   const canvas = useRef(null),
     aim = useRef(300),
     playing = useRef(null)
+  const queued = useRef(null),
+    pointer = useRef(null),
+    wake = useRef(null)
   const [busy, setBusy] = useState(false)
   const [confirm, ask] = useState(false)
   const over = game.state?.state === 'over'
+  const waiting = saving >= 6
   const gameRef = useRef(game)
   gameRef.current = game
   useEffect(() => {
     const el = canvas.current
     const ctx = el.getContext('2d')
-    let raf,
-      prev = 0,
-      cached,
-      stamp
+    const fruit = makePainter(ctx)
+    let raf = 0,
+      cached
+    function schedule() {
+      if (!raf) raf = requestAnimationFrame(draw)
+    }
     function draw(now) {
-      raf = requestAnimationFrame(draw)
-      if (document.hidden) {
-        prev = now
-        return
-      }
+      raf = 0
       const current = gameRef.current
       const play = playing.current
-      const key = current.turn + '-' + aim.current
-      if (!play && stamp === key) return
-      if (!cached || cached.turn !== current.turn)
-        cached = { turn: current.turn, world: restore(current) }
-      let world = cached.world
+      let world
       if (play) {
         world = play.world
-        const elapsed = Math.min(64, Math.max(0, now - prev))
-        play.time += elapsed
-        while (play.time >= 1000 / 60 && !play.finished) {
+        const dt = Math.min(64, Math.max(0, now - play.prev))
+        play.prev = now
+        // Preserve fixed physics steps and the full overflow countdown.
+        play.time += dt * (world.danger ? 1 : 2.15)
+        while (play.time >= 1000 / 60) {
           play.time -= 1000 / 60
-          play.finished = !advance(world, ++play.frame)
+          if (!advance(world, ++play.frame)) {
+            const next = finishTurn(play.game, world, play.action)
+            const valid = play.project(next)
+            if (!valid || world.state === 'over') queued.current = null
+            playing.current = null
+            setBusy(false)
+            break
+          }
         }
-        if (play.finished && play.saved) {
-          playing.current = null
-          setBusy(false)
-        }
+        schedule()
+      } else {
+        if (!cached || cached.turn !== current.turn)
+          cached = { turn: current.turn, world: restore(current) }
+        world = cached.world
       }
-      stamp = play ? null : key
-      prev = now
       if (!world) return
-      ctx.setTransform(1.5, 0, 0, 1.5, 0, 0)
+      ctx.setTransform(el.width / 600, 0, 0, el.height / 720, 0, 0)
       ctx.clearRect(0, 0, 600, 720)
       ctx.save()
       ctx.strokeStyle = world.danger ? '#e74056' : '#f49d96'
@@ -64,26 +92,29 @@ function Melon(props) {
       ctx.fillStyle = '#db695f'
       ctx.font = 'bold 20px sans-serif'
       ctx.fillText('MAX', 14, 80)
-      if (!play && world.state === 'playing') {
-        const r = FRUITS[current.current].radius
-        const x = Math.min(592 - r, Math.max(8 + r, aim.current))
-        ctx.strokeStyle = '#8acabb'
+      if ((!play || play.frame >= 26) && world.state === 'playing' && !world.danger) {
+        const level = play
+          ? play.action === 'drop'
+            ? play.game.next
+            : play.game.current
+          : current.current
+        const r = FRUITS[level].radius
+        const x = Math.min(592 - r, Math.max(8 + r, queued.current?.x ?? aim.current))
+        ctx.strokeStyle = queued.current ? '#ed8c99' : '#8acabb'
         ctx.beginPath()
         ctx.moveTo(x, 65)
         ctx.lineTo(x, 708)
         ctx.stroke()
-        drawFruit(ctx, current.current, x, 46, r)
+        fruit(level, x, 46, r)
       }
       ctx.restore()
-      for (const body of world.bodies) {
-        drawFruit(ctx, body.level, body.x, body.y, body.r, body.angle)
-      }
+      for (const body of world.bodies) fruit(body.level, body.x, body.y, body.r, body.angle)
       if (play) {
         for (const p of play.effects) {
           const life = play.frame - p.frame
-          if (life > 40) continue
+          if (life > 45) continue
           ctx.save()
-          ctx.globalAlpha = 1 - life / 40
+          ctx.globalAlpha = 1 - life / 45
           ctx.font = '900 32px sans-serif'
           ctx.fillStyle = '#238b70'
           ctx.lineWidth = 6
@@ -99,22 +130,42 @@ function Melon(props) {
         ctx.fillText(Math.ceil((1 - world.danger) * 3) + '초', 260, 62)
       }
     }
-    raf = requestAnimationFrame(draw)
-    return () => cancelAnimationFrame(raf)
+    wake.current = schedule
+    schedule()
+    return () => {
+      cancelAnimationFrame(raf)
+      wake.current = null
+    }
   }, [])
-  async function act(action) {
-    if (playing.current || saving || confirm || over) return
-    const play = { time: 0, frame: 0, effects: [], saved: false }
+  useEffect(() => {
+    wake.current?.()
+  }, [game.turn])
+  function act(action, x = aim.current) {
+    if (confirm || over || waiting) return
+    if (playing.current) {
+      if (action === 'drop' && !playing.current.world.danger) queued.current = { x }
+      return
+    }
+    const play = { time: 0, frame: 0, effects: [], game, action, prev: performance.now() }
     play.world = restore(game, (p) => play.effects.push({ ...p, frame: play.frame }))
-    if (!play.world || !startTurn(play.world, game, action, aim.current)) return
-    setBusy(true)
+    if (!play.world || !startTurn(play.world, game, action, x)) return
+    play.project = beginMove({ type: 'melon', action, x, turn: game.turn })
+    if (!play.project) return
     playing.current = play
-    await send({ type: 'melon', action, x: aim.current, turn: game.turn })
-    play.saved = true
+    setBusy(true)
+    wake.current?.()
   }
+  useEffect(() => {
+    if (!queued.current || busy || waiting) return
+    const { x } = queued.current
+    queued.current = null
+    act('drop', x)
+  }, [busy, waiting, game.turn])
   function point(e) {
+    if (pointer.current !== e.pointerId && e.pointerType !== 'mouse') return
     const rect = e.currentTarget.getBoundingClientRect()
     aim.current = Math.min(600, Math.max(0, ((e.clientX - rect.left) * 600) / rect.width))
+    wake.current?.()
   }
   return (
     <div className="garden orchard">
@@ -134,15 +185,27 @@ function Melon(props) {
           role="button"
           aria-label="과일 놓기"
           onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0) return
+            pointer.current = e.pointerId
             point(e)
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={point}
+          onPointerCancel={(e) => {
+            if (e.pointerId === pointer.current) pointer.current = null
+          }}
+          onLostPointerCapture={(e) => {
+            if (e.pointerId === pointer.current) pointer.current = null
+          }}
+          onContextMenu={(e) => e.preventDefault()}
           onPointerUp={(e) => {
+            if (e.pointerId !== pointer.current) return
             point(e)
+            pointer.current = null
             act('drop')
           }}
           onKeyDown={(e) => {
+            wake.current?.()
             if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
               e.preventDefault()
               aim.current = Math.max(
@@ -152,7 +215,7 @@ function Melon(props) {
             }
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault()
-              act('drop')
+              if (!e.repeat) act('drop')
             }
           }}
         />
@@ -183,14 +246,16 @@ function Melon(props) {
         <strong>다음 과일　{FRUITS[game.next].name}</strong>
         <button
           onClick={() => act('shake')}
-          disabled={!game.shakes || !game.state?.bodies.length || !!saving || busy || over}
+          disabled={!game.shakes || !game.state?.bodies.length || waiting || busy || over}
         >
           <MoveHorizontal size={18} />
           흔들기 {game.shakes}
         </button>
       </div>
       <p className="garden-hint">
-        손가락을 옮기고 떼면 과일이 떨어져요. 같은 과일 두 개를 합쳐 수박을 키워 보세요.
+        {waiting
+          ? '저장 중이에요…'
+          : '손을 떼면 과일이 떨어져요. 같은 과일 한 쌍을 합칠 때마다 보석하트 +1'}
       </p>
     </div>
   )

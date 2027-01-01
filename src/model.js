@@ -101,6 +101,8 @@ export const rewardRules = {
   question: ['문제 만들기', 2, 3],
   submitAnswer: ['문제 풀기', 2, 3],
   dailyAnswer: ['하루 퀴즈 답하기', 3, 1],
+  blocks: ['별돌 정원 · 세 조각 놓기', 1],
+  fruit: ['수박정원 · 과일 한 쌍 합치기', 1],
 }
 
 export function annualDate(date, year) {

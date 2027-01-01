@@ -75,7 +75,7 @@ function Sheet({ close, children, toast }) {
 }
 
 function App() {
-  const { db, issue, saving, send } = useCouple(notify)
+  const { db, issue, saving, send, beginMove } = useCouple(notify)
   const [page, setPage] = useState('')
   const [welcome, setWelcome] = useState(() => location.hash === '#invite')
   useEffect(() => {
@@ -295,7 +295,7 @@ function App() {
             ) : tab === 2 ? (
               <Shop {...shared} />
             ) : tab === 4 ? (
-              <Games {...shared} />
+              <Games {...shared} beginMove={beginMove} />
             ) : (
               <Questions {...shared} />
             )}
@@ -319,7 +319,11 @@ function App() {
         </Sheet>
       ) : (
         toast && (
-          <div role="status" className="toast">
+          <div
+            key={tab === 4 ? me.gems : 0}
+            role="status"
+            className={tab === 4 && toast.startsWith('보석하트 +') ? 'toast game-prize' : 'toast'}
+          >
             {toast}
           </div>
         )

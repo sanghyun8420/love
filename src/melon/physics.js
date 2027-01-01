@@ -17,6 +17,7 @@ export class FruitWorld {
     this.onBlast = onBlast || (() => {});
     this.onDanger = onDanger || (() => {});
     this.onGameOver = onGameOver || (() => {});
+    this.neighbors = [];
     this.reset();
   }
 
@@ -366,8 +367,20 @@ export class FruitWorld {
     for (let iteration = 0; iteration < 7; iteration++) {
       for (let i = 0; i < this.bodies.length; i++) {
         const a = this.bodies[i];
-        for (let j = i + 1; j < this.bodies.length; j++) {
-          const b = this.bodies[j];
+        // Reuse nearby pairs across the seven constraint passes of this
+        // 1/120 s substep. Refresh all pairs on every new substep.
+        const nearby = this.neighbors[i] ??= [];
+        if (!iteration) {
+          let count = 0;
+          for (let k = i + 1; k < this.bodies.length; k++) {
+            const b = this.bodies[k];
+            const reach = a.r + b.r + 40;
+            if (Math.abs(b.x-a.x) <= reach && Math.abs(b.y-a.y) <= reach) nearby[count++] = b;
+          }
+          nearby.length = count;
+        }
+        for (let j = 0; j < nearby.length; j++) {
+          const b = nearby[j];
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const sum = a.r + b.r;

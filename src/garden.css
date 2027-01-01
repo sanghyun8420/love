@@ -503,3 +503,35 @@
 .plot.invalid {
   box-shadow: inset 0 0 0 3px #d85070;
 }
+.app .toast.game-prize {
+  top: calc(var(--top) + 41px);
+  left: auto;
+  right: max(12px, calc(50vw - 198px));
+  translate: 0;
+  font-size: 13px;
+  color: #a93257;
+  border: 2px solid white;
+  background: #ffeff5;
+  padding: 6px 10px;
+  animation: prize-float 1.15s ease-out forwards;
+}
+@keyframes prize-float {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  15%,
+  75% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.basket canvas {
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}

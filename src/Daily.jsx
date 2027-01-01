@@ -93,19 +93,9 @@ export function Daily(props) {
       <div className="daily-note">한국 시간으로 밤 12시에 새 질문이 하나씩 열려요.</div>
       <button className="row queue" onClick={() => open('dailyAdd')}>
         <Plus size={19} />
-        질문 추가하기 <small>다음 순서　{displayDate(daily.next)}</small>
+        질문 추가하기
         <ChevronRight size={16} />
       </button>
-      {daily.queued.length > 0 && (
-        <details className="card history">
-          <summary>내가 예약한 질문 {daily.queued.length}개</summary>
-          {daily.queued.map((q) => (
-            <p key={q.date}>
-              {displayDate(q.date)}　{q.title}
-            </p>
-          ))}
-        </details>
-      )}
       {past.length > 0 && (
         <>
           <h3>지난 질문 {past.length}개</h3>
@@ -145,8 +135,8 @@ export function DailyForm({ db, send, saving, close, notify }) {
     <form onSubmit={submit}>
       <h2>질문 추가하기</h2>
       <p>
-        다음 빈 날짜는 {displayDate(db.daily.next)}이에요. 내가 쓴 질문부터 열리고, 준비된 질문은
-        하루씩 밀려요.
+        다음 빈 날짜는 {displayDate(db.daily.next)}이에요. 예약한 내용은 그날 자정까지 둘 다 볼 수
+        없어요.
       </p>
       <label>
         둘에게 물어볼 질문

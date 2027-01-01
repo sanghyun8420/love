@@ -6,7 +6,22 @@ export function useCouple(notify) {
   const [saving, setSaving] = useState(0)
   const latest = useRef(null),
     queue = useRef(Promise.resolve())
-  async function request(command) {
+  // latest is always the server-confirmed room. Only game boards are projected,
+  // never partner data, rewards or currency.
+  const predicted = useRef({}),
+    generation = useRef(0),
+    inFlight = useRef(new Set())
+  function display() {
+    const data = latest.current
+    if (!data) return
+    const user = { ...data.users[data.current] }
+    for (const [field, game] of Object.entries(predicted.current)) {
+      if (game.turn > user[field].turn) user[field] = game
+      else delete predicted.current[field]
+    }
+    setDb({ ...data, users: { ...data.users, [data.current]: user } })
+  }
+  async function request(command, gameMove = false) {
     const prev = latest.current
     const url =
       '/api/couple' + (!command && prev?.current ? '?v=' + prev.version + '&day=' + prev.now : '')
@@ -15,7 +30,13 @@ export function useCouple(notify) {
         method: command ? 'POST' : 'GET',
         body: command ? JSON.stringify(command) : undefined,
         headers: command
-          ? { 'content-type': 'application/json', 'x-mongdol': '1' }
+          ? {
+              'content-type': 'application/json',
+              'x-mongdol': '1',
+              ...(gameMove
+                ? { 'x-mongdol-game': prev.current + '/' + prev.version + '/' + prev.now }
+                : {}),
+            }
           : { 'x-mongdol-me': prev?.current || '' },
         cache: 'no-store',
         signal: AbortSignal.timeout(12000),
@@ -24,10 +45,12 @@ export function useCouple(notify) {
         setIssue('')
         return true
       }
-      const data = await response.json()
+      let data = await response.json()
       if (!response.ok) {
         if (response.status === 401) {
           latest.current = null
+          predicted.current = {}
+          generation.current++
           setDb({ login: true })
           setIssue('')
           return true
@@ -39,10 +62,19 @@ export function useCouple(notify) {
         else setIssue(data.error)
         return false
       }
+      if (data.gamePatch) {
+        const { current, version, earned, gamePatch } = data
+        data = {
+          ...prev,
+          version,
+          earned,
+          users: { ...prev.users, [current]: { ...prev.users[current], ...gamePatch } },
+        }
+      }
       if (command && data.earned) notify('보석하트 +' + data.earned + '개')
       if (!latest.current || latest.current.version <= data.version) {
         latest.current = data
-        setDb(data)
+        display()
       }
       setIssue('')
       return true
@@ -52,12 +84,47 @@ export function useCouple(notify) {
       return false
     }
   }
-  function send(command) {
+  function send(command, gameMove = false) {
+    const epoch = generation.current
     setSaving((n) => n + 1)
     queue.current = queue.current
-      .then(() => request(command))
+      .then(async () => {
+        if (!gameMove) return request(command)
+        if (epoch !== generation.current || !latest.current) return false
+        const saved = await request(command, true)
+        if (!saved) {
+          // A rejected move invalidates any subsequent local plays based on it.
+          generation.current++
+          predicted.current = {}
+          display()
+          if (latest.current) await request()
+        }
+        return saved
+      })
       .finally(() => setSaving((n) => n - 1))
     return queue.current
+  }
+  function beginMove(command) {
+    const field = command.type === 'melon' ? 'melon' : 'game'
+    const epoch = generation.current
+    const key = field + '/' + command.turn
+    if (!latest.current || inFlight.current.has(key)) return null
+    inFlight.current.add(key)
+    send(command, true).finally(() => inFlight.current.delete(key))
+    // Blocks finish immediately. The melon animation produces its snapshot
+    // later, and an earlier server reply always wins over that snapshot.
+    return (game) => {
+      if (epoch !== generation.current || !latest.current) return false
+      const confirmed = latest.current.users[latest.current.current][field]
+      if (
+        confirmed.turn < game.turn &&
+        (!predicted.current[field] || predicted.current[field].turn < game.turn)
+      ) {
+        predicted.current[field] = game
+        display()
+      }
+      return true
+    }
   }
   useEffect(() => {
     let busy = false,
@@ -78,5 +145,5 @@ export function useCouple(notify) {
       window.removeEventListener('online', sync)
     }
   }, [])
-  return { db, issue, saving, send }
+  return { db, issue, saving, send, beginMove }
 }
