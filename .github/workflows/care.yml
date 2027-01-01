@@ -1,0 +1,14 @@
+name: Check stone care
+on:
+  schedule:
+    - cron: '17 0-12,23 * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    if: github.repository == 'sanghyun8420/love' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check for due reminders
+        run: curl --fail --silent --show-error --max-time 50 --request POST https://love-mongdol-for-two.tameapple512.chatgpt.site/api/care-check
