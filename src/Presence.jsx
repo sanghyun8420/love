@@ -1,85 +1,50 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { MapPin, LocateFixed, Utensils, Droplets } from 'lucide-react'
 import { needs } from './model'
 
-// Nearest city centre, computed on device. No coordinates leave this component.
-const centres = [
-  ['서울', 37.566, 126.978],
-  ['인천', 37.45, 126.7],
-  ['수원', 37.26, 127.03],
-  ['성남', 37.42, 127.13],
-  ['고양', 37.66, 126.83],
-  ['용인', 37.24, 127.18],
-  ['남양주', 37.64, 127.21],
-  ['부천', 37.5, 126.77],
-  ['안양', 37.39, 126.95],
-  ['의정부', 37.74, 127.04],
-  ['김포', 37.61, 126.72],
-  ['파주', 37.76, 126.78],
-  ['안산', 37.32, 126.83],
-  ['평택', 36.99, 127.11],
-  ['화성', 37.2, 126.83],
-  ['오산', 37.15, 127.08],
-  ['시흥', 37.38, 126.8],
-  ['하남', 37.54, 127.21],
-  ['구리', 37.59, 127.13],
-  ['춘천', 37.88, 127.73],
-  ['원주', 37.34, 127.92],
-  ['강릉', 37.75, 128.88],
-  ['속초', 38.2, 128.59],
-  ['동해', 37.52, 129.11],
-  ['대전', 36.35, 127.38],
-  ['세종', 36.48, 127.29],
-  ['천안', 36.81, 127.15],
-  ['아산', 36.79, 127.0],
-  ['청주', 36.64, 127.49],
-  ['충주', 36.99, 127.93],
-  ['서산', 36.78, 126.45],
-  ['공주', 36.45, 127.12],
-  ['광주', 35.16, 126.85],
-  ['전주', 35.82, 127.14],
-  ['익산', 35.95, 126.96],
-  ['군산', 35.97, 126.74],
-  ['목포', 34.81, 126.39],
-  ['여수', 34.76, 127.66],
-  ['순천', 34.95, 127.49],
-  ['부산', 35.18, 129.08],
-  ['울산', 35.54, 129.31],
-  ['대구', 35.87, 128.6],
-  ['창원', 35.23, 128.68],
-  ['김해', 35.23, 128.89],
-  ['양산', 35.34, 129.04],
-  ['포항', 36.02, 129.34],
-  ['경주', 35.86, 129.22],
-  ['진주', 35.18, 128.11],
-  ['구미', 36.12, 128.34],
-  ['안동', 36.57, 128.73],
-  ['제주', 33.5, 126.53],
-  ['서귀포', 33.25, 126.56],
-]
-export function LocationField({ value, set, notify }) {
-  const [busy, wait] = useState(false)
-  function locate() {
-    if (!navigator.geolocation) return notify('직접 지역을 입력해 주세요.')
+import { lookupRoads } from './streetMap'
+import { roadName } from './road'
+
+export function LocationField({ value, set, busy, wait }) {
+  const [choices, show] = useState([])
+  const [error, warn] = useState('')
+  const controller = useRef(null)
+  useEffect(() => () => controller.current?.abort(), [])
+  async function locate() {
+    if (busy) return
+    warn('')
+    show([])
+    if (!navigator.geolocation) return warn('도로명을 직접 적어 주세요.')
+    const abort = new AbortController()
+    controller.current = abort
     wait(true)
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        wait(false)
-        const city = centres
-          .map(([name, lat, lon]) => [
-            name,
-            Math.hypot(111 * (coords.latitude - lat), 88 * (coords.longitude - lon)),
-          ])
-          .sort((a, b) => a[1] - b[1])[0]
-        if (city[1] > 25) return notify('가까운 도시를 찾지 못했어요. 지역을 입력해 주세요.')
-        set(city[0] + ' 근처')
-      },
-      () => {
-        wait(false)
-        notify('위치를 확인하지 못했어요. 지역을 직접 적어 주세요.')
-      },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
-    )
+    try {
+      const { coords } = await new Promise((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 20000,
+        }),
+      )
+      if (abort.signal.aborted) return
+      const names = await lookupRoads(
+        coords,
+        AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
+      )
+      if (abort.signal.aborted) return
+      if (!names.length) return warn('주변 도로를 찾지 못했어요. 도로명을 직접 적어 주세요.')
+      show(names)
+      set(names[0])
+    } catch (e) {
+      if (!abort.signal.aborted)
+        warn(
+          e.code === 1
+            ? '위치 권한이 꺼져 있어요. 도로명을 직접 적어 주세요.'
+            : '지금 위치를 찾지 못했어요. 도로명을 직접 적어 주세요.',
+        )
+    } finally {
+      if (!abort.signal.aborted) wait(false)
+    }
   }
   return (
     <section className="location-field">
@@ -90,23 +55,71 @@ export function LocationField({ value, set, notify }) {
         </span>
         <button type="button" className="text" disabled={busy} onClick={locate}>
           <LocateFixed size={16} />
-          {busy ? '확인 중…' : '한 번 찾기'}
+          {busy ? '찾는 중…' : '도로명 찾기'}
         </button>
       </h3>
       <input
-        aria-label="공유할 지역"
+        aria-label="공유할 도로명"
         value={value}
-        onChange={(e) => set(e.target.value)}
-        placeholder="예) 수원 근처"
-        maxLength={20}
+        onChange={(e) => {
+          set(e.target.value)
+          warn('')
+        }}
+        autoComplete="off"
+        placeholder="예) 세종대로"
+        maxLength={30}
         disabled={busy}
       />
-      <p>완료를 누르면 입력한 지역만 공유해요. 비워 두면 공유가 해제돼요.</p>
+      {choices.length > 0 && (
+        <div className="street-suggestions">
+          {choices.map((n) => (
+            <button
+              type="button"
+              key={n}
+              aria-pressed={n === roadName(value)}
+              onClick={() => set(n)}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <p>건물번호를 빼고 도로명만 적어 주세요. 완료를 누르면 짝꿍에게 공유돼요.</p>
       {value && (
-        <button type="button" className="text" onClick={() => set('')}>
-          지역 지우기
+        <button
+          type="button"
+          className="text"
+          disabled={busy}
+          onClick={() => {
+            set('')
+            show([])
+            warn('')
+          }}
+        >
+          위치 지우기
         </button>
       )}
+      <details className="map-credit">
+        <summary>도로명 찾기는 주변 지도만 불러와요</summary>
+        <p>
+          찾기를 누르면 기기에서 한 번만 위치를 확인해요. 지도 서비스에는 약 2km 너비의 지도 구역을
+          요청하고, 정확한 좌표는 기기에서만 사용해요. 가까운 도로가 다르면 직접 고쳐 주세요.
+        </p>
+        <p>
+          <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">
+            OpenFreeMap
+          </a>{' '}
+          ·{' '}
+          <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">
+            © OpenMapTiles
+          </a>{' '}
+          ·{' '}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+            © OpenStreetMap
+          </a>
+        </p>
+      </details>
     </section>
   )
 }

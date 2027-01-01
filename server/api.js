@@ -1,3 +1,4 @@
+import { placeLabel } from '../src/road.js'
 import { orchard, turn } from '../src/melon/round.js'
 import { buildQuestion, solveQuestion, pollAction } from './questions.js'
 import { fresh, place } from '../src/puzzle.js'
@@ -104,9 +105,14 @@ function apply(data, current, command, now) {
         check(!/[\u0000-\u001f\u007f\u2028\u2029]/u.test(activity), '활동은 한 줄로 입력해 주세요.')
         patch.activity = activity
       } else if (k === 'message' || k === 'place') {
-        const value = label(v, k === 'message' ? 40 : 20, true)
+        const value = label(v, k === 'message' ? 40 : 33, true)
         check(!/[\r\n]/.test(value))
-        patch[k] = value
+        if (k === 'place' && value) {
+          // Existing clients can still post an approximate city.
+          const street = placeLabel(value)
+          check(street || /^[가-힣]{2,10} 근처$/.test(value), '건물번호 없이 도로명만 적어 주세요.')
+          patch[k] = street || value
+        } else patch[k] = value
       } else if (k === 'start' || k === 'birth') patch[k] = k === 'birth' && v === '' ? '' : day(v)
       else if (k === 'school' || k === 'home') patch[k] = label(v, 80, true)
       else if (k === 'pet' || k === 'name') patch[k] = label(v, k === 'name' ? 8 : 6)

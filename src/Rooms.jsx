@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { ArrowLeft, ArrowDown, Store, Check } from 'lucide-react'
+import { Move, Store } from 'lucide-react'
 import { Stone } from './Art'
 import { SymbolIcon } from './Home'
 import { foods } from './model'
@@ -62,13 +62,95 @@ function Decor({ bath }) {
 }
 function Wash({ other, complete, busy, done }) {
   const [foam, bubble] = useState([])
-  const [pull, lower] = useState(0)
+  const [pos, setPos] = useState({ x: 50, y: 10 })
   const [flow, spray] = useState(false)
+  const [rinsed, setRinsed] = useState(0)
+  const [held, hold] = useState(false)
+  const room = useRef(null),
+    rock = useRef(null),
+    head = useRef(null)
   const finger = useRef(null),
     handle = useRef(null),
     timer = useRef(null)
   const full = foam.length >= 18
   useEffect(() => () => clearTimeout(timer.current), [])
+  // Accumulate rinse time only while the moving spray actually reaches the stone.
+  useEffect(() => {
+    if (!flow || !full || busy || done) return
+    const id = setInterval(() => {
+      const target = rock.current.getBoundingClientRect()
+      const nozzle = head.current.getBoundingClientRect()
+      const y = nozzle.top + nozzle.height * 0.82
+      const x = nozzle.left + nozzle.width / 2
+      const splash = nozzle.width * 0.28 + Math.max(0, target.top + target.height * 0.6 - y) * 0.12
+      if (
+        y < target.top + target.height * 0.85 &&
+        x + splash > target.left + target.width * 0.12 &&
+        x - splash < target.right - target.width * 0.12
+      ) {
+        setRinsed((n) => Math.min(100, n + 5))
+      }
+    }, 50)
+    return () => clearInterval(id)
+  }, [flow, full, busy, done])
+  const finishing = useRef(false)
+  useEffect(() => {
+    if (rinsed < 100 || done || finishing.current) return
+    finishing.current = true
+    spray(false)
+    hold(false)
+    handle.current = null
+    complete('wash').then((ok) => {
+      if (ok) bubble([])
+      else {
+        setRinsed(0)
+        finishing.current = false
+      }
+    })
+  }, [rinsed, done, complete])
+  function startWater(e) {
+    if (busy || done || handle.current || !e.isPrimary || e.button !== 0) return
+    clearTimeout(timer.current)
+    const r = head.current.getBoundingClientRect()
+    handle.current = {
+      id: e.pointerId,
+      x: e.clientX - r.left - r.width / 2,
+      y: e.clientY - r.top - r.height / 2,
+    }
+    e.currentTarget.setPointerCapture(e.pointerId)
+    hold(true)
+    spray(true)
+  }
+  function moveWater(e) {
+    const d = handle.current
+    if (d?.id !== e.pointerId) return
+    const box = room.current.getBoundingClientRect(),
+      r = head.current.getBoundingClientRect()
+    const x = Math.max(r.width / 2, Math.min(box.width - r.width / 2, e.clientX - box.left - d.x))
+    const y = Math.max(
+      r.height / 2,
+      Math.min(box.height * 0.84 - r.height / 2, e.clientY - box.top - d.y),
+    )
+    setPos({ x: (100 * x) / box.width, y: (100 * y) / box.height })
+  }
+  function stopWater(cancelled = false) {
+    handle.current = null
+    hold(false)
+    clearTimeout(timer.current)
+    if (cancelled) {
+      spray(false)
+      return
+    }
+    timer.current = setTimeout(() => spray(false), 1300)
+  }
+  function release(e) {
+    if (e.pointerId !== handle.current?.id) return
+    moveWater(e)
+    stopWater()
+  }
+  function cancel(e) {
+    if (e.pointerId === handle.current?.id) stopWater(true)
+  }
   function rub(e) {
     if (!finger.current || done || flow || busy) return
     const r = e.currentTarget.getBoundingClientRect()
@@ -88,62 +170,75 @@ function Wash({ other, complete, busy, done }) {
       ].slice(-50),
     )
   }
-  function water() {
-    if (flow || busy || done) return
-    const ready = full
-    spray(true)
-    timer.current = setTimeout(
-      async () => {
-        if (ready && (await complete('wash'))) bubble([])
-        spray(false)
-      },
-      ready ? 1500 : 850,
-    )
-  }
   return (
     <>
       <div className="room-hint" aria-live="polite">
         {done
           ? '뽀송뽀송해졌어요!'
-          : flow
-            ? '시원하게 헹구는 중…'
-            : full
-              ? '위에 있는 샤워기를 아래로 당겨요'
-              : '돌멩이를 문질러 거품을 내 주세요'}
+          : full
+            ? flow
+              ? '돌멩이에 물을 뿌려 주세요'
+              : '샤워기를 잡고 거품을 헹궈요'
+            : '돌멩이를 문질러 거품을 내 주세요'}
         <div className="soap-meter">
-          <i style={{ width: (done ? 100 : Math.min(100, (foam.length / 18) * 100)) + '%' }} />
+          <i
+            style={{
+              width: (done ? 100 : full ? rinsed : (foam.length / 18) * 100) + '%',
+              background: full ? '#38b8b0' : undefined,
+            }}
+          />
         </div>
       </div>
-      <div className="room-play">
+      <div
+        className="room-play"
+        ref={room}
+        style={{ '--head-x': pos.x + '%', '--head-y': pos.y + '%' }}
+      >
         <Decor bath />
+        <svg className="hose" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {['#668dab', '#b9d8ee', '#e2f4ff'].map((color, i) => (
+            <path
+              key={i}
+              d={
+                'M50 -3 C50 ' +
+                pos.y * 0.52 +
+                ' ' +
+                pos.x +
+                ' ' +
+                pos.y * 0.24 +
+                ' ' +
+                pos.x +
+                ' ' +
+                pos.y
+              }
+              stroke={color}
+              strokeWidth={[16, 11, 3][i]}
+              vectorEffect="non-scaling-stroke"
+              fill="none"
+            />
+          ))}
+        </svg>
         <button
-          aria-label="샤워기 당기기"
-          className="shower-handle"
-          disabled={flow || busy || done}
-          style={{ '--pull': (flow ? 32 : pull) + 'px' }}
-          onPointerDown={(e) => {
-            handle.current = e.clientY
-            e.currentTarget.setPointerCapture(e.pointerId)
-          }}
-          onPointerMove={(e) => {
-            if (handle.current !== null)
-              lower(Math.max(0, Math.min(72, e.clientY - handle.current)))
-          }}
-          onPointerUp={(e) => {
-            if (handle.current !== null && e.clientY - handle.current > 24) water()
-            handle.current = null
-            lower(0)
-          }}
-          onPointerCancel={() => {
-            handle.current = null
-            lower(0)
-          }}
+          ref={head}
+          aria-label="샤워기 움직이기"
+          className={'shower-handle' + (held ? ' held' : '')}
+          disabled={busy || done}
+          onPointerDown={startWater}
+          onPointerMove={moveWater}
+          onPointerUp={release}
+          onPointerCancel={cancel}
+          onLostPointerCapture={cancel}
+          onContextMenu={(e) => e.preventDefault()}
           onClick={(e) => {
-            if (!e.detail) water()
+            if (!e.detail && !handle.current) {
+              setPos({ x: 50, y: 20 })
+              spray(true)
+              stopWater()
+            }
           }}
         >
           <Shower />
-          {!flow && !done && <ArrowDown size={25} />}
+          {!flow && !done && pos.y < 30 && <Move size={24} />}
         </button>
         {flow && (
           <div className="water">
@@ -154,7 +249,8 @@ function Wash({ other, complete, busy, done }) {
         )}
         <div className="tub-back" />
         <button
-          className={'room-stone rub ' + (flow && full ? 'rinsing' : '')}
+          ref={rock}
+          className="room-stone rub"
           aria-label="돌멩이 문지르기"
           disabled={done || flow || busy}
           onPointerDown={(e) => {
@@ -180,7 +276,10 @@ function Wash({ other, complete, busy, done }) {
           }}
         >
           <Stone {...other} side={1} happy={done || flow || full} />
-          <div className="suds">
+          <div
+            className="suds"
+            style={{ opacity: 1 - rinsed / 100, translate: '0 ' + rinsed * 0.25 + '%' }}
+          >
             {foam.map((f, i) => (
               <i key={i} style={{ left: f.x + '%', top: f.y + '%', width: f.w + '%' }} />
             ))}
@@ -194,14 +293,17 @@ function Wash({ other, complete, busy, done }) {
         {done
           ? '샤워를 마쳤어요.'
           : full
-            ? '샤워기를 꾹 잡고 아래로 쭉!'
+            ? '샤워기를 원하는 곳으로 끌어 보세요.'
             : '손가락으로 돌멩이를 쓱쓱 문질러요.'}
       </div>
     </>
   )
 }
 
-function Kitchen({ other, me, complete, busy, done, shop, notify }) {
+function Kitchen({ other, me, complete, busy, shop, notify }) {
+  const [last, ate] = useState(null)
+  const timer = useRef(null)
+  useEffect(() => () => clearTimeout(timer.current), [])
   const [food, pick] = useState(null)
   const [drag, move] = useState(null)
   const rock = useRef(null)
@@ -218,18 +320,35 @@ function Kitchen({ other, me, complete, busy, done, shop, notify }) {
       e.clientY < r.bottom
     )
   }
-  function eat() {
-    if (!busy && !done && selected != null) complete(foods[selected])
+  async function eat() {
+    if (busy || selected == null) return
+    const meal = foods[selected]
+    if (await complete(meal)) {
+      clearTimeout(timer.current)
+      ate(meal)
+      timer.current = setTimeout(() => ate(null), 1300)
+    }
+  }
+  function drop(e) {
+    if (e.pointerId !== point.current) return
+    release(e)
+    if (inside(e)) eat()
+  }
+  function release(e) {
+    if (e.pointerId !== point.current) return
+    point.current = null
+    move(null)
+    aim(false)
   }
   return (
     <>
       <div className="room-hint" aria-live="polite">
-        {done
-          ? '냠냠, 맛있었어요!'
+        {near
+          ? '여기서 놓아 주세요!'
           : !available.length
             ? '냉장고가 비었어요'
-            : near
-              ? '여기서 놓아 주세요!'
+            : last && !drag
+              ? last + ' 냠냠! 더 먹여 줄까요?'
               : '접시의 음식을 돌멩이 입으로 옮겨요'}
       </div>
       <div className="room-play">
@@ -238,20 +357,21 @@ function Kitchen({ other, me, complete, busy, done, shop, notify }) {
         <button
           ref={rock}
           aria-label="돌멩이에게 먹이기"
-          className={'room-stone dining ' + (near ? 'expecting' : '') + (done ? ' satisfied' : '')}
-          disabled={done || busy || !available.length}
+          className={'room-stone dining ' + (near ? 'expecting' : '')}
+          disabled={busy || !available.length}
           onClick={eat}
         >
-          <Stone {...other} side={1} happy={near || busy || done} />
-          {done && <span className="yum">♥</span>}
+          <Stone {...other} side={1} happy={!!(near || busy || last)} />
+          {last && <span className="yum">♥</span>}
         </button>
         <div className="plate" />
-        {!done && selected != null && (
+        {selected != null && (
           <button
             aria-label={foods[selected] + ' 집기'}
             className="meal"
             disabled={busy}
             onPointerDown={(e) => {
+              if (!e.isPrimary || e.button !== 0 || point.current != null) return
               point.current = e.pointerId
               e.currentTarget.setPointerCapture(e.pointerId)
               move({ x: e.clientX, y: e.clientY })
@@ -262,17 +382,9 @@ function Kitchen({ other, me, complete, busy, done, shop, notify }) {
                 aim(inside(e))
               }
             }}
-            onPointerUp={(e) => {
-              point.current = null
-              move(null)
-              aim(false)
-              if (inside(e)) eat()
-            }}
-            onPointerCancel={() => {
-              point.current = null
-              move(null)
-              aim(false)
-            }}
+            onPointerUp={drop}
+            onPointerCancel={release}
+            onLostPointerCapture={release}
             onClick={(e) => {
               if (!e.detail) notify('돌멩이를 눌러 먹여 주세요.')
             }}
@@ -295,37 +407,30 @@ function Kitchen({ other, me, complete, busy, done, shop, notify }) {
           </button>
         )}
       </div>
-      {!done && (
-        <div className="pantry">
-          <h3>
-            냉장고
-            <button className="text" onClick={shop}>
-              <Store size={16} />
-              상점
-            </button>
-          </h3>
-          {available.length ? (
-            <div className="food-list">
-              {available.map((i) => (
-                <button
-                  key={i}
-                  disabled={busy}
-                  aria-pressed={i === selected}
-                  onClick={() => pick(i)}
-                >
-                  <SymbolIcon value={foods[i]} />
-                  <b>{foods[i]}</b>
-                  <small>{me.foods[i]}개</small>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <button onClick={shop} className="secondary">
-              상점에서 음식 사기
-            </button>
-          )}
-        </div>
-      )}
+      <div className="pantry">
+        <h3>
+          냉장고
+          <button className="text" onClick={shop}>
+            <Store size={16} />
+            상점
+          </button>
+        </h3>
+        {available.length ? (
+          <div className="food-list">
+            {available.map((i) => (
+              <button key={i} disabled={busy} aria-pressed={i === selected} onClick={() => pick(i)}>
+                <SymbolIcon value={foods[i]} />
+                <b>{foods[i]}</b>
+                <small>{me.foods[i]}개</small>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <button onClick={shop} className="secondary">
+            상점에서 음식 사기
+          </button>
+        )}
+      </div>
     </>
   )
 }
@@ -334,14 +439,14 @@ export function CareRoom({ bath, other, me, send, go, toast, notify }) {
   const [done, finish] = useState(false),
     [busy, wait] = useState(false)
   const working = useRef(false)
-  const next = useRef(0)
+  const leaving = useRef(false)
   useEffect(() => {
-    history.pushState({ room: true }, '')
+    if (!history.state?.room) history.pushState({ room: true }, '')
     function back() {
-      go(next.current)
+      if (!leaving.current) go(0)
     }
     function escape(e) {
-      if (e.key === 'Escape') history.back()
+      if (e.key === 'Escape') leave()
     }
     window.addEventListener('popstate', back)
     window.addEventListener('keydown', escape)
@@ -351,38 +456,38 @@ export function CareRoom({ bath, other, me, send, go, toast, notify }) {
     }
   }, [])
   function leave(tab = 0) {
-    next.current = tab
-    history.back()
+    if (leaving.current) return
+    leaving.current = true
+    go(tab)
+    if (history.state?.room) history.back()
   }
   async function complete(kind) {
     if (working.current || done) return false
     working.current = true
     wait(true)
     const ok = await send({ type: 'care', target: other.code, kind })
-    finish(ok)
+    if (bath) finish(ok)
     wait(false)
     working.current = false
     return ok
   }
   const Scene = bath ? Wash : Kitchen
+  const reward = toast?.match(/^보석하트 \+(\d+)개$/)
   return (
     <main className={'care-room ' + (bath ? 'washroom' : 'kitchen')}>
       <div className="room-top">
-        <button aria-label="뒤로가기" onClick={() => leave()}>
-          <ArrowLeft />
-        </button>
+        <button onClick={() => leave()}>돌아가기</button>
         <h1>
           {other.pet}의 {bath ? '샤워실' : '주방'}
         </h1>
+        {reward && (
+          <span className="room-reward" role="status" aria-label={toast}>
+            💗 +{reward[1]}
+          </span>
+        )}
       </div>
       <Scene {...{ me, other, complete, done, busy, notify }} shop={() => leave(2)} />
-      {done && (
-        <button className="primary room-done" onClick={() => leave()}>
-          <Check size={18} />
-          하트로 돌아가기
-        </button>
-      )}
-      {toast && (
+      {toast && !reward && (
         <div role="status" className="toast">
           {toast}
         </div>

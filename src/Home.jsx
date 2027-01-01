@@ -12,6 +12,7 @@ import {
   Heart,
 } from 'lucide-react'
 import { LocationField, Meters } from './Presence'
+import { placeLabel, roadName } from './road'
 import { Dish } from './Dishes'
 import { Stone, Love, Book, Smile, Jewel, stones } from './Art'
 import { activities, activityLimit, moods, rewardRules, displayDate } from './model'
@@ -173,7 +174,9 @@ export function Home({ me, other, db, open, action, go }) {
 export function Status({ me, change, close, saving, notify }) {
   const initial = me.activity && !activities.includes(me.activity) ? me.activity : ''
   const [message, write] = useState(me.message)
-  const [place, setPlace] = useState(me.place)
+  const initialPlace = roadName(me.place) || me.place
+  const [place, setPlace] = useState(initialPlace)
+  const [locating, waitLocation] = useState(false)
   const [custom, setCustom] = useState(!!initial)
   const [text, setText] = useState(initial)
   function chooseActivity(value) {
@@ -182,11 +185,15 @@ export function Status({ me, change, close, saving, notify }) {
   }
   async function finish(e) {
     e.preventDefault()
-    if (saving) return
+    if (saving || locating) return
     if (custom && !text.trim()) return notify('지금 하는 일을 적어 주세요.')
     const patch = {}
     if (custom && text.trim() !== me.activity) patch.activity = text.trim()
-    if (place.trim() !== me.place) patch.place = place.trim()
+    if (place.trim() !== initialPlace) {
+      if (place.trim() && !roadName(place))
+        return notify('건물번호 없이 도로명만 적어 주세요. 예) 세종대로')
+      patch.place = placeLabel(place)
+    }
     if (message.trim() !== me.message) patch.message = message.trim()
     if (Object.keys(patch).length && !(await change(patch))) return
     close()
@@ -265,8 +272,8 @@ export function Status({ me, change, close, saving, notify }) {
           />
         </label>
       )}
-      <LocationField value={place} set={setPlace} notify={notify} />
-      <button className="primary" disabled={!!saving || (custom && !text.trim())}>
+      <LocationField value={place} set={setPlace} busy={locating} wait={waitLocation} />
+      <button className="primary" disabled={!!saving || locating || (custom && !text.trim())}>
         완료
       </button>
     </form>
@@ -366,7 +373,7 @@ export function StoneInfo({ person, side, open }) {
           ['기분', person.mood],
           ['활동', person.activity],
           ['상태 메시지', person.message],
-          ['공유 지역', person.place],
+          ['대략적인 위치', person.place],
           ['생일', person.birth && displayDate(person.birth)],
           ['성별', person.gender],
           ['학교', person.school],

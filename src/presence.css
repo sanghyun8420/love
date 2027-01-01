@@ -231,3 +231,35 @@
     --ground: 67%;
   }
 }
+.street-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.street-suggestions button {
+  background: #edf4fb;
+  font-size: 14px;
+  border-radius: 12px;
+  padding: 8px 12px;
+  min-height: 38px;
+}
+.street-suggestions button[aria-pressed='true'] {
+  color: #245d92;
+  background: #d7ebff;
+  box-shadow: inset 0 0 0 1px #8dbce9;
+}
+.location-field p[role='alert'] {
+  color: #ad3349;
+}
+.location-field .map-credit {
+  font-size: 13px;
+  color: #536a86;
+  margin: 10px 0 14px;
+}
+.map-credit summary {
+  cursor: pointer;
+}
+.map-credit a {
+  color: inherit;
+}

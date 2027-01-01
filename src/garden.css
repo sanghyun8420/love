@@ -458,3 +458,48 @@
     display: none;
   }
 }
+.plots,
+.rack,
+.moving-piece {
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.plot {
+  touch-action: manipulation;
+}
+.rack button,
+.rack button.chosen,
+.plot:active {
+  transform: none;
+}
+.rack button {
+  cursor: grab;
+}
+.rack button.moving {
+  cursor: grabbing;
+}
+.rack .moving .shape {
+  opacity: 0.23;
+}
+.moving-piece {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 6px #40537638);
+  opacity: 0.86;
+}
+.moving-piece .shape {
+  gap: var(--piece-space);
+}
+.moving-piece .shape i {
+  width: var(--piece-size);
+}
+.plots .ghost {
+  opacity: 0.88;
+  outline: 2px solid var(--edge);
+  outline-offset: -2px;
+}
+.plot.invalid {
+  box-shadow: inset 0 0 0 3px #d85070;
+}

@@ -518,7 +518,11 @@ test('only partner can wash or feed, old inventory is extended, status and rough
   assert.equal(state.users[a.code].place, '서울 근처')
   assert.equal(state.users[a.code].message, '곧 연락할게')
   assert.equal(state.users[a.code].activity, '학교 가는 중')
+  await call('couple', { type: 'edit', patch: { place: '세종대로 123' } }, a.cookie, 400)
+  await call('couple', { type: 'edit', patch: { place: '세종대로16길' } }, a.cookie)
+  assert.equal((await call('couple', null, b.cookie)).users[a.code].place, '세종대로16길 근처')
   await call('couple', { type: 'edit', patch: { place: '', message: '' } }, a.cookie)
+  assert.equal((await call('couple', null, b.cookie)).users[a.code].place, '')
   await call('couple', { type: 'edit', patch: { fedAt: 0 } }, a.cookie, 400)
   for (const kind of ['딸기', 'wash'])
     await call('couple', { type: 'care', target: a.code, kind }, a.cookie, 400)
@@ -535,6 +539,12 @@ test('only partner can wash or feed, old inventory is extended, status and rough
   const fed = await call('couple', { type: 'care', target: b.code, kind: '엽떡' }, a.cookie)
   assert.equal(fed.users[b.code].fedAt, Date.now())
   assert.equal(fed.users[a.code].foods[6], 0)
+  for (const remaining of [1, 0]) {
+    const next = await call('couple', { type: 'care', target: b.code, kind: '딸기' }, a.cookie)
+    assert.equal(next.users[a.code].foods[0], remaining)
+    assert.equal(next.users[b.code].fedAt, Date.now())
+  }
+  await call('couple', { type: 'care', target: b.code, kind: '딸기' }, a.cookie, 400)
   await call('couple', { type: 'care', target: b.code, kind: '엽떡' }, a.cookie, 400)
 })
 
