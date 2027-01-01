@@ -669,3 +669,52 @@
     height: 9px;
   }
 }
+.food-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.food-tabs button {
+  background: #fff9;
+  color: #735f56;
+  border-radius: 14px;
+  min-height: 38px;
+  font-size: clamp(12px, 3.45vw, 15px);
+  letter-spacing: -0.025em;
+}
+.food-tabs [aria-pressed='true'] {
+  background: #976651;
+  color: white;
+  box-shadow: 0 3px 0 #643c2829;
+}
+.fridge-filter {
+  font: 700 13px 'Pretendard Variable';
+  color: #905d48;
+  background: #fff1db;
+  min-height: 31px;
+  padding: 4px 9px;
+  margin: 0 0 6px;
+  border: 0;
+  appearance: auto;
+}
+@media (max-height: 660px) {
+  .pantry .food-list button {
+    padding: 2px;
+    gap: 0;
+    font-size: 12px;
+  }
+  .pantry .food-list span {
+    font-size: 22px;
+    line-height: 26px;
+  }
+  .pantry .food-list .dish {
+    height: 26px;
+  }
+  .fridge-filter {
+    min-height: 25px;
+    margin-bottom: 3px;
+  }
+  .kitchen .room-play {
+    min-height: 185px;
+  }
+}

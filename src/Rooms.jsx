@@ -1,3 +1,4 @@
+import { foodGroups, menu } from './food.js'
 import React, { useState, useRef, useEffect } from 'react'
 import { Move, Store, Droplets } from 'lucide-react'
 import { Stone, usePlumpness } from './Art'
@@ -308,7 +309,11 @@ function Kitchen({ shelf, other, me, complete, busy, shop, notify }) {
   const rock = useRef(null)
   const [near, aim] = useState(false)
   const point = useRef(null)
-  const available = foods.map((_, i) => i).filter((i) => me.foods[i])
+  const [foodType, setFoodType] = useState(-1)
+  const stocked = foods.map((_, i) => i).filter((i) => me.foods[i])
+  const types = [...new Set(stocked.map((i) => menu[i][2]))].sort()
+  const type = types.length > 1 && types.includes(foodType) ? foodType : -1
+  const available = stocked.filter((i) => type === -1 || menu[i][2] === type)
   const selected = available.includes(food) ? food : available[0]
   function inside(e) {
     const r = rock.current.getBoundingClientRect()
@@ -430,6 +435,24 @@ function Kitchen({ shelf, other, me, complete, busy, shop, notify }) {
             상점
           </button>
         </h3>
+        {types.length > 1 && (
+          <select
+            className="fridge-filter"
+            value={type}
+            aria-label="냉장고 음식 종류"
+            onChange={(e) => {
+              pick(null)
+              setFoodType(Number(e.target.value))
+            }}
+          >
+            <option value="-1">전체 음식</option>
+            {types.map((i) => (
+              <option value={i} key={i}>
+                {foodGroups[i]}
+              </option>
+            ))}
+          </select>
+        )}
         {available.length ? (
           <div className="food-list">
             {available.map((i) => (

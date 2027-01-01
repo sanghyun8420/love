@@ -1,3 +1,4 @@
+import { garageAction, driveAction } from './drive.js'
 import { homeState } from '../src/catalog.js'
 import { customize, exercise } from './living.js'
 import { placeLabel } from '../src/road.js'
@@ -51,6 +52,9 @@ function roomResponse(current, version, data, now, earned = 0) {
       message: '',
       place: '',
       ...user,
+      ride: code === current ? user.ride : undefined,
+      garage: code === current ? user.garage : undefined,
+      drive: user.drive ?? { score: 0, best: 0 },
       workout: code === current ? user.workout : undefined,
       melon: code === current ? melon : { score: melon.score, best: melon.best },
       questions,
@@ -153,6 +157,11 @@ function apply(data, current, command, now) {
       partner,
       me.name + (command.type === 'poll' ? ' 님이 투표를 만들었어요.' : ' 님이 투표했어요.'),
     )
+  } else if (command.type === 'garage') {
+    garageAction(me, command)
+  } else if (command.type === 'startDrive' || command.type === 'finishDrive') {
+    times = driveAction(me, command)
+    if (times) reward = 'drive'
   } else if (command.type === 'melon') {
     const previous = me.melon || orchard()
     check(command.turn === previous.turn, '게임이 다른 기기에서 바뀌었어요.', 409)
@@ -214,6 +223,7 @@ function apply(data, current, command, now) {
   } else if (command.type === 'stock') {
     check(foods.includes(command.item))
     const price = prices[foods.indexOf(command.item)]
+    check(command.price === price, '가격이 바뀌었어요. 상점을 다시 열어 주세요.', 409)
     check((me.gems ?? 0) >= price, '보석하트가 부족해요. 돌멩이를 돌봐 주세요.')
     patch.gems = me.gems - price
     patch.foods = inventory(me.foods)

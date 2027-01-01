@@ -1,3 +1,4 @@
+import { foodGroups, menu } from './food.js'
 import React, { useState } from 'react'
 import {
   Check,
@@ -13,7 +14,7 @@ import {
 import { Stone, Jewel } from './Art'
 import { SymbolIcon } from './Home'
 import { prices, foods } from './model'
-import { clothes, furnishings, isOwned, additions, rooms, roomSlot, interior } from './catalog'
+import { clothes, furnishings, isOwned, rooms, roomSlot, interior } from './catalog'
 import { Furniture } from './House'
 import { RoomPreview, Swatch } from './Interior'
 
@@ -33,6 +34,8 @@ function Price({ value }) {
 }
 export function Shop({ db, me, notify, send, open, saving }) {
   const [category, set] = useState(0)
+  const [foodType, chooseFood] = useState(0)
+  const [collection, pickCollection] = useState('')
   const [mine, filter] = useState(false)
   const [room, setRoom] = useState('living')
   const decorating = category === 3
@@ -42,11 +45,20 @@ export function Shop({ db, me, notify, send, open, saving }) {
     : shared
       ? furnishings
       : clothes
+  const themeItems = stock.filter((record) => record[4] === collection)
+  const sample = Object.fromEntries(
+    themeItems
+      .slice()
+      .reverse()
+      .map((record) => [roomSlot(record, room), record[0]]),
+  )
+  const visibleStock = collection ? themeItems : stock
   const owned = shared ? db.house.owned : (me.wardrobe ?? [])
   async function buyFood(item, i) {
     if (me.gems < prices[i])
       return notify('보석하트가 ' + (prices[i] - me.gems) + '개 더 필요해요.')
-    if (await send({ type: 'stock', item })) notify(item + ' 1개를 냉장고에 넣었어요.')
+    if (await send({ type: 'stock', item, price: prices[i] }))
+      notify(item + ' 1개를 냉장고에 넣었어요.')
   }
   return (
     <section className="storefront">
@@ -64,6 +76,7 @@ export function Shop({ db, me, notify, send, open, saving }) {
             className={category === i ? 'active' : ''}
             onClick={() => {
               set(i)
+              if (i === 0) pickCollection('')
               filter(false)
             }}
           >
@@ -72,6 +85,36 @@ export function Shop({ db, me, notify, send, open, saving }) {
           </button>
         ))}
       </div>
+      {category === 0 && (
+        <div className="food-tabs" role="group" aria-label="음식 종류">
+          {foodGroups.map((label, i) => (
+            <button key={label} aria-pressed={foodType === i} onClick={() => chooseFood(i)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {category !== 0 && (
+        <div className="collection" role="group" aria-label="테마">
+          {[
+            ['', '전체'],
+            ['space', '우주'],
+            ['sky', '하늘'],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              aria-label={label}
+              aria-pressed={collection === key}
+              onClick={() => {
+                pickCollection(key)
+                filter(false)
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {shared ? (
         <>
           {decorating && (
@@ -87,23 +130,26 @@ export function Shop({ db, me, notify, send, open, saving }) {
               })}
             </div>
           )}
-          <RoomPreview placed={db.house.placed} room={decorating ? room : 'living'} />
+          <RoomPreview
+            placed={collection ? { ...db.house.placed, ...sample } : db.house.placed}
+            room={decorating ? room : 'living'}
+          />
         </>
       ) : category === 1 ? (
         <div className="fitting">
-          <Stone {...me} />
+          <Stone {...me} {...sample} />
         </div>
       ) : null}
       <div className="store-note">
         <p>
-          {
-            [
-              '음식을 누르면 보석하트로 사서 냉장고에 담아요.',
-              '모자와 옷을 하나씩 골라 입혀요.',
-              '한 번 사면 둘 다 배치할 수 있어요.',
-              '벽지와 바닥은 한 번 사면 모든 방에서 써요.',
-            ][category]
-          }
+          {collection
+            ? '테마 미리보기 · 하나씩 골라 적용해요.'
+            : [
+                '음식을 누르면 보석하트로 사서 냉장고에 담아요.',
+                '모자와 옷을 하나씩 골라 입혀요.',
+                '한 번 사면 둘 다 배치할 수 있어요.',
+                '벽지와 바닥은 한 번 사면 모든 방에서 써요.',
+              ][category]}
         </p>
         {category !== 0 && (
           <button aria-pressed={mine} onClick={() => filter(!mine)}>
@@ -112,22 +158,28 @@ export function Shop({ db, me, notify, send, open, saving }) {
           </button>
         )}
       </div>
+      {mine && !visibleStock.some((record) => isOwned(record, owned)) && (
+        <p className="center">이 테마에는 아직 보유한 물건이 없어요.</p>
+      )}
       <div className="grid shop">
         {category === 0
-          ? foods.map((item, i) => (
-              <button
-                key={item}
-                className="tile"
-                disabled={!!saving}
-                onClick={() => buyFood(item, i)}
-              >
-                <SymbolIcon value={item} />
-                {item}
-                <Price value={prices[i]} />
-                <small>보유 {me.foods[i]}개</small>
-              </button>
-            ))
-          : stock
+          ? foods.map(
+              (item, i) =>
+                menu[i][2] === foodType && (
+                  <button
+                    key={item}
+                    className="tile"
+                    disabled={!!saving}
+                    onClick={() => buyFood(item, i)}
+                  >
+                    <SymbolIcon value={item} />
+                    {item}
+                    <Price value={prices[i]} />
+                    <small>보유 {me.foods[i]}개</small>
+                  </button>
+                ),
+            )
+          : visibleStock
               .filter((record) => !mine || isOwned(record, owned))
               .map((record, i, visible) => {
                 const [name, kind, price] = record
@@ -154,7 +206,7 @@ export function Shop({ db, me, notify, send, open, saving }) {
                         <Stone color={me.color} {...{ [slot]: name }} />
                       )}
                       {name}
-                      {shared && additions.includes(record) && !have && (
+                      {!!record[4] && !have && (
                         <span className="new-stock" aria-hidden="true">
                           NEW
                         </span>

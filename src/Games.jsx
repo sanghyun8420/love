@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { Drive } from './Drive'
 import { Blocks, Scores } from './Garden'
 import { FRUITS, drawFruit } from './melon/fruits.js'
 import { advance, restore, startTurn, finishTurn } from './melon/round'
@@ -334,30 +335,33 @@ function Melon(props) {
   )
 }
 export function Games(props) {
-  const [melon, set] = useState(() => {
+  const [gameId, set] = useState(() => {
     try {
-      return sessionStorage.getItem('mongdol-game') === 'melon'
+      return sessionStorage.getItem('mongdol-game') || 'blocks'
     } catch {
-      return false
+      return 'blocks'
     }
   })
   const [haptics] = useState(createHaptics)
   const [vibration, setVibration] = useState(haptics.enabled)
-  useEffect(() => haptics.stop, [haptics, melon])
+  useEffect(() => haptics.stop, [haptics, gameId])
   function game(value) {
     set(value)
     try {
-      sessionStorage.setItem('mongdol-game', value ? 'melon' : 'blocks')
+      sessionStorage.setItem('mongdol-game', value)
     } catch {}
   }
   return (
     <>
       <div className="switch game-switch">
-        <button className={!melon ? 'active' : ''} onClick={() => game(false)}>
+        <button className={gameId === 'blocks' ? 'active' : ''} onClick={() => game('blocks')}>
           <span aria-hidden="true">⭐</span>별돌 정원
         </button>
-        <button className={melon ? 'active' : ''} onClick={() => game(true)}>
+        <button className={gameId === 'melon' ? 'active' : ''} onClick={() => game('melon')}>
           <span aria-hidden="true">🍉</span>수박정원
+        </button>
+        <button className={gameId === 'drive' ? 'active' : ''} onClick={() => game('drive')}>
+          <span aria-hidden="true">🚗</span>드라이브
         </button>
       </div>
       <button
@@ -378,7 +382,9 @@ export function Games(props) {
       >
         {vibration ? <Vibrate size={21} /> : <VibrateOff size={21} />}
       </button>
-      {melon ? (
+      {gameId === 'drive' ? (
+        <Drive {...props} pulse={haptics.pulse} />
+      ) : gameId === 'melon' ? (
         <Melon {...props} pulse={haptics.pulse} />
       ) : (
         <Blocks {...props} pulse={haptics.pulse} />

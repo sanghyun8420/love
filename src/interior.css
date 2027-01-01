@@ -311,3 +311,164 @@
   padding: 0 14px;
   background: #fff9f2ed;
 }
+.collection {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.collection button {
+  flex: 1;
+  background: #fffd;
+  color: #78574f;
+  font-weight: 800;
+  font-size: 14px;
+  min-height: 35px;
+  border-radius: 16px;
+}
+.collection button[aria-pressed='true'] {
+  background: #855d57;
+  color: white;
+}
+.collection button:nth-child(2) {
+  color: #6450a2;
+  background: #f2ecff;
+}
+.collection button:nth-child(2)::before {
+  content: '🪐';
+}
+.collection button:nth-child(3) {
+  color: #4f7dae;
+  background: #e7f7ff;
+}
+.collection button:nth-child(3)::before {
+  content: '☁️';
+}
+.collection button:nth-child(2)[aria-pressed='true'] {
+  background: #6c5fa4;
+  color: white;
+}
+.collection button:nth-child(3)[aria-pressed='true'] {
+  background: #508bbd;
+  color: white;
+}
+[data-wall='cosmos'],
+[data-wall='aurora'] {
+  --stardust:
+    radial-gradient(circle at 32% 18%, #fff8c1 0 2px, transparent 2.5px) 0 0/67px 51px,
+    radial-gradient(circle at 75% 56%, #fff9df 0 1px, transparent 1.5px) 0 0/31px 43px;
+  --paper:
+    var(--stardust),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='167' height='123'%3E%3Cg transform='translate(38 31) rotate(-22)'%3E%3Ccircle r='15' fill='%23c698f0'/%3E%3Cellipse rx='23' ry='6' fill='none' stroke='%23ffdea0' stroke-width='3'/%3E%3C/g%3E%3Cpath d='M113 66q-9 24 16 19-14 14-23 0-6-14 7-19' fill='%23fff2bc'/%3E%3C/svg%3E")
+      65px 24px/184px 142px,
+    linear-gradient(#352d65, #7661ad 38%, #cda9ec);
+}
+[data-wall='aurora'] {
+  --paper:
+    var(--stardust),
+    repeating-linear-gradient(
+      113deg,
+      transparent 10px,
+      #73f0be60 64px,
+      #70d2ee50 70px,
+      transparent 107px
+    ),
+    linear-gradient(150deg, #2d4166, #696fc0, #6cd2ce);
+}
+[data-wall='sunset'] {
+  --paper:
+    radial-gradient(ellipse at 40% 60%, #fff0cf70 0 13px, transparent 14px) 0 0/102px 79px,
+    radial-gradient(circle at 80% 30%, #fff4b6 0 20px, transparent 21px),
+    linear-gradient(#efabbd, #ffd99c 45%, #ff917c);
+}
+[data-wall='rainbow'] {
+  --paper:
+    radial-gradient(
+        circle at 50% 100%,
+        transparent 0 13px,
+        #a69fe6 14px 17px,
+        #8dd4bc 18px 21px,
+        #ffe081 22px 25px,
+        #ffa9a0 26px 29px,
+        transparent 30px
+      )
+      0 0/99px 68px,
+    radial-gradient(ellipse at center, #fff 0 14px, transparent 15px) 49px 0/99px 68px, #d7edff;
+}
+.app.living:is([data-wall='cosmos'], [data-wall='aurora']) {
+  background: var(--paper);
+}
+.app.living:is([data-wall='cosmos'], [data-wall='aurora']) :is(.couple, .startmark),
+.care-room:is([data-wall='cosmos'], [data-wall='aurora']) h1 {
+  color: white;
+  text-shadow: 0 1px 4px #2e204f;
+}
+.care-room:is([data-wall='cosmos'], [data-wall='aurora'])::before {
+  background: none;
+}
+[data-floor='stars'] {
+  --floor:
+    radial-gradient(circle at 50% 50%, #fff6c2 0 2px, transparent 3px) 0 0/38px 30px,
+    conic-gradient(#7869ac 25%, #9584cf 0 50%, #7869ac 0 75%, #9584cf 0) 0 0/76px 60px;
+}
+[data-floor='moon'] {
+  --floor:
+    radial-gradient(ellipse at center, #928ebb 15%, #d5d1f4 17%, transparent 23%) 0 0/64px 44px,
+    radial-gradient(ellipse at center, #918fbc 11%, #e3e3f7 13%, transparent 17%) 23px 17px/64px
+      44px,
+    #b9b6dd;
+}
+[data-floor='clouds'] {
+  --floor:
+    radial-gradient(ellipse at bottom, #ffffffce 0 19px, transparent 20px) 0 0/50px 30px,
+    radial-gradient(ellipse at bottom, #ddedff 0 22px, transparent 23px) 25px 15px/50px 30px,
+    #b3d7ef;
+}
+[data-floor='pastel'] {
+  --floor: repeating-linear-gradient(
+    178deg,
+    #f7c3c3 0 20px,
+    #ffebbb 21px 40px,
+    #b5e4da 41px 60px,
+    #c8d9f6 61px 80px,
+    #ded3fb 81px 100px
+  );
+}
+[data-fixture='orbit'] {
+  --rim: #5c548f;
+  --base: #8774c9;
+  --basin:
+    radial-gradient(circle at center, #d0edff 0 7px, #636490 8px 10px, transparent 11px) 50%
+      50%/44px 100%,
+    linear-gradient(#feefff, #b2b2ed);
+}
+[data-fixture='foam'] {
+  --rim: #6b9fc6;
+  --base: #9fc4ec;
+  --basin: radial-gradient(ellipse at bottom, #fff 0 22px, transparent 24px) 0 0/53px 35px, #b8e0f9;
+}
+[data-fixture='galaxy'] .counter {
+  border-color: #554584;
+  background:
+    radial-gradient(circle at center, #ffde9d 0 3px, transparent 4px) 0 0/38px 30px,
+    #8275c3;
+  box-shadow: inset 0 8px #b2a2f5;
+}
+[data-fixture='sunny'] .counter {
+  border-color: #a36d7d;
+  background: repeating-linear-gradient(
+    90deg,
+    #f4adad 0 25px,
+    #fff0bb 25px 50px,
+    #bfe6d9 50px 75px,
+    #a9d6f6 75px 100px
+  );
+  box-shadow: inset 0 6px #fff9;
+}
+
+[data-wall='cosmos'],
+[data-wall='aurora'] {
+  --window-sky: #403b70;
+  --drape: #ad9be2;
+  --hem: #7266a9;
+  --hills: #766cbc;
+}

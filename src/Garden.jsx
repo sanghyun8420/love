@@ -247,7 +247,7 @@ export function Blocks({ me, other, send, saving, open, notify, beginMove, pulse
   )
 }
 
-export const Scores = React.memo(function Scores({ me, other, open, field }) {
+export const Scores = React.memo(function Scores({ me, other, open, field, liveScore }) {
   return (
     <div className="scores">
       {[me, other].map((p, i) =>
@@ -260,7 +260,7 @@ export const Scores = React.memo(function Scores({ me, other, open, field }) {
                 {!i ? ' · 나' : ''}
               </span>
               <strong>
-                {p[field].score.toLocaleString()}
+                {!i && liveScore ? <b ref={liveScore}>0</b> : p[field].score.toLocaleString()}
                 <small>점</small>
               </strong>
               <small>

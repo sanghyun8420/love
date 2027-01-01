@@ -1,6 +1,7 @@
+import { ThemePiece } from './ThemePiece'
 import React from 'react'
 import { NewPiece } from './MoreFurniture'
-import { furnishings, additions } from './catalog'
+import { furnishings, additions, themedFurniture } from './catalog'
 
 const frames = {
   table: [176, 133, 94, 54],
@@ -23,6 +24,8 @@ function Heart({ x = 0, y = 0, fill = '#fc8996' }) {
   )
 }
 function Piece({ slot, name }) {
+  const theme = themedFurniture.find(([label]) => label === name)?.[4]
+  if (theme) return <ThemePiece slot={slot} space={theme === 'space'} />
   if (additions.some(([label]) => label === name)) return <NewPiece name={name} />
   if (slot === 'sofa') {
     const [fabric, base, trim] =
@@ -249,19 +252,31 @@ export function House({ placed }) {
       >
         <g stroke="#b77858" strokeWidth="2.5">
           <rect x="51" y="9" width="128" height="101" rx="25" fill="#fff3dc" />
-          <rect x="57" y="15" width="116" height="85" rx="19" fill="#a8e1f4" stroke="#efbd90" />
+          <rect
+            x="57"
+            y="15"
+            width="116"
+            height="85"
+            rx="19"
+            fill="var(--window-sky,#a8e1f4)"
+            stroke="#efbd90"
+          />
           <path
             d="M65 49Q62 40 70 40Q81 26 90 40Q99 40 99 49M124 61q3-8 10-7q8-13 17 0q8-2 12 7"
             fill="#fffcf6"
             stroke="none"
           />
           <circle cx="144" cy="34" r="10" fill="#fff0a8" stroke="none" />
-          <path d="M58 80Q70 62 97 75Q151 54 173 80V96H58Z" fill="#98c797" stroke="none" />
+          <path
+            d="M58 80Q70 62 97 75Q151 54 173 80V96H58Z"
+            fill="var(--hills,#98c797)"
+            stroke="none"
+          />
           <path d="M114 17v80M58 64H172" stroke="#fff9ed" strokeWidth="6" />
           <path
             d="M43 13Q58 6 83 11Q75 49 60 60Q76 78 69 96Q58 106 41 98Q54 58 43 13ZM188 13Q171 6 149 11Q154 49 171 60Q156 78 165 96Q175 106 190 98Q179 58 188 13Z"
-            fill="#f6a79d"
-            stroke="#d78977"
+            fill="var(--drape,#f6a79d)"
+            stroke="var(--hem,#d78977)"
           />
           <path
             d="M57 21Q61 40 53 56m122-36q-4 20 3 35M39 8H193"

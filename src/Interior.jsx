@@ -1,3 +1,4 @@
+import { Cloud, Planet } from './ThemePiece'
 import React from 'react'
 import { House } from './House'
 import { interior } from './catalog'
@@ -27,7 +28,37 @@ function ShelfArt({ design }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {design === 'bakery' ? (
+      {design === 'spacecake' ? (
+        <>
+          <path d="M10 36h48l-8 21H18Z" fill="#8776ce" />
+          <path d="M7 36q0-13 12-12 12-24 25 0 16-1 16 12" fill="#fff4e6" />
+          <circle cx="34" cy="11" r="6" fill="#f48289" />
+          <Planet x={87} y={33} />
+        </>
+      ) : design === 'tea' ? (
+        <>
+          <Cloud x={31} y={36} />
+          <path d="M64 28h39q0 30-20 30T64 28M103 32q21 1 0 15" fill="#fff0cf" />
+          <path d="M72 22q6-6 0-14m15 13q6-6 0-13" stroke="#5997ad" />
+        </>
+      ) : design === 'bubbles' ? (
+        <>
+          <Cloud x={41} y={39} k={1.25} />
+          {[
+            [84, 43, 13],
+            [100, 22, 9],
+            [70, 10, 6],
+          ].map(([cx, cy, r]) => (
+            <circle key={cx} cx={cx} cy={cy} r={r} fill="#b7e7fa" />
+          ))}
+        </>
+      ) : design === 'starsoap' ? (
+        <>
+          <Planet x={31} y={34} />
+          <rect x="67" y="25" width="49" height="30" rx="10" fill="#c6b0ff" />
+          <path d="M92 29l4 7 10 1-8 6 2 8-8-5-8 5 2-8-8-6 10-1z" fill="#ffe590" />
+        </>
+      ) : design === 'bakery' ? (
         <>
           <path d="M6 43h47l-7 14H12z" fill="#e8a465" />
           <path d="M10 43q-3-13 8-14-2-10 10-10 12-1 11 10 14-1 10 14z" fill="#fff0d5" />

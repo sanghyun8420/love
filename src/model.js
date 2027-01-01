@@ -1,3 +1,5 @@
+import { foods } from './food.js'
+export { foods, prices } from './food.js'
 // Convert local calendar days to UTC day numbers so DST does not affect anniversaries.
 export const iso = (d) => d.toISOString().slice(0, 10)
 export const today = () => {
@@ -31,26 +33,6 @@ export const makeUser = (name, code) => ({
   notices: [],
   unread: false,
 })
-export const foods = [
-  '딸기',
-  '주먹밥',
-  '푸딩',
-  '사과',
-  '도넛',
-  '피자',
-  '엽떡',
-  '불고기',
-  '비빔밥',
-  '돈까스',
-  '김밥',
-  '라면',
-  '초밥',
-  '치킨',
-  '햄버거',
-  '만두',
-  '김치찌개',
-  '아이스크림',
-]
 export const hats = ['새싹', '꽃핀', '베레모', '왕관', '목도리', '없음']
 export const themes = ['초록 들판', '노을 들판', '포근한 방']
 export const moods = ['기분 좋아', '보고 싶어', '설레', '피곤해', '속상해', '화났어']
@@ -92,7 +74,6 @@ export function editProfile(db, patch) {
   return { ...db, users }
 }
 
-export const prices = [1, 2, 3, 1, 2, 4, 4, 5, 4, 5, 2, 3, 5, 4, 4, 2, 4, 2]
 export const stoneColors = ['구름', '크림', '딸기', '민트', '포도', '레몬', '모카', '하늘']
 export const gameGoals = { blocks: 12, fruit: 5 }
 export const dirtPerMeal = 5
@@ -108,6 +89,7 @@ export const rewardRules = {
   question: ['문제 만들기', 2, 3],
   submitAnswer: ['문제 풀기', 2, 3],
   dailyAnswer: ['하루 퀴즈 답하기', 3, 1],
+  drive: ['몽돌 드라이브 · 보석 획득', 1],
   blocks: ['별돌 정원 · 조각 ' + gameGoals.blocks + '개 놓기', 1],
   fruit: ['수박정원 · 과일 ' + gameGoals.fruit + '쌍 합치기', 1],
 }

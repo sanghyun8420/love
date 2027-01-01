@@ -1,14 +1,15 @@
+import { Cloud, Planet } from './ThemePiece'
 import React, { useState, useEffect } from 'react'
 import { needs } from './model'
 
-export function useNeeds(show, fedAt, washedAt) {
+export function useNeeds(show, fedAt, washedAt, dirtExtra) {
   const [, tick] = useState(0)
   useEffect(() => {
     if (!show) return
     const timer = setInterval(() => tick((t) => t + 1), 60000)
     return () => clearInterval(timer)
   }, [show])
-  return show ? needs({ fedAt, washedAt }) : { hunger: 0, dirt: 0 }
+  return show ? needs({ fedAt, washedAt, dirtExtra }) : { hunger: 0, dirt: 0 }
 }
 export function Smudges({ dirt }) {
   if (dirt < 66) return null
@@ -58,6 +59,10 @@ export function Signals({ dirt, hunger, side }) {
 export function Outfit({ item }) {
   if (!item || item === '기본 몸통') return null
   const colors = {
+    우주복: '#e8ecff',
+    '은하 망토': '#6b65ac',
+    '하늘 멜빵': '#8ac8f6',
+    '무지개 니트': '#ffd7bf',
     세일러복: '#5c90ca',
     '딸기 앞치마': '#f58994',
     '꿀벌 옷': '#ffc649',
@@ -66,6 +71,40 @@ export function Outfit({ item }) {
   return (
     <g stroke="#695253" strokeWidth="3.6">
       {item !== '나비넥타이' && <path d="M-30 166Q125 212 280 166V232H-30Z" fill={colors[item]} />}
+      {item === '우주복' && (
+        <>
+          <path d="M72 185l8 37m97-37-9 37" stroke="#7681b7" strokeWidth="10" />
+          <rect x="104" y="192" width="42" height="26" rx="6" fill="#6573ab" />
+          <circle cx="115" cy="205" r="5" fill="#ff8791" stroke="none" />
+          <path d="M127 202h10m-10 7h10" stroke="white" />
+        </>
+      )}
+      {item === '은하 망토' && (
+        <>
+          <path d="M28 176Q125 217 222 176" fill="none" stroke="#ffe7a9" strokeWidth="6" />
+          <Planet x={125} y={203} k={0.72} />
+        </>
+      )}
+      {item === '하늘 멜빵' && (
+        <>
+          <path d="M61 184l25 35m103-35-25 35" stroke="#4a82bb" strokeWidth="12" />
+          <Cloud x={125} y={204} k={0.8} />
+          {[79, 171].map((x) => (
+            <circle key={x} cx={x} cy="206" r="6" fill="#ffd171" />
+          ))}
+        </>
+      )}
+      {item === '무지개 니트' &&
+        ['#ff939f', '#ffcf75', '#7fd3bc', '#89ace6'].map((color, i) => (
+          <path
+            key={color}
+            d="M12 177Q125 217 238 177"
+            transform={'translate(0 ' + i * 7 + ')'}
+            stroke={color}
+            strokeWidth="7"
+            fill="none"
+          />
+        ))}
       {item === '세일러복' && <path d="M40 185Q125 200 212 185L142 213H107Z" fill="#fff8eb" />}
       {item === '나비넥타이' && (
         <path d="M12 190Q125 214 238 190" strokeWidth="7" stroke="#c76872" fill="none" />
@@ -99,6 +138,40 @@ export function Outfit({ item }) {
 }
 export function ExtraHat({ type }) {
   switch (type) {
+    case '우주 안테나':
+      return (
+        <g fill="#9889dd">
+          <path d="M72 72Q108 20 178 70Q138 42 72 72" />
+          <path d="M126 53V26" />
+          <circle cx="126" cy="20" r="14" fill="#ff867a" />
+          <circle cx="121" cy="15" r="4" fill="white" stroke="none" />
+          {[42, 206].map((x) => (
+            <rect key={x} x={x - 12} y="81" width="24" height="43" rx="9" />
+          ))}
+        </g>
+      )
+    case '토성 모자':
+      return <Planet x={123} y={45} k={1.95} />
+    case '구름 왕관':
+      return (
+        <g>
+          <path d="M96 47L82 14l27 12 16-21 14 21 28-12-12 35z" fill="#ffdb73" />
+          <Cloud x={125} y={53} k={1.48} />
+        </g>
+      )
+    case '비행 고글':
+      return (
+        <g fill="#a56b56">
+          <path d="M42 91Q96 12 211 91L211 75Q111-3 42 76Z" />
+          {[90, 160].map((x) => (
+            <g key={x} transform={'translate(' + x + ' 57)'}>
+              <rect x="-31" y="-19" width="62" height="39" rx="16" fill="#ffd785" />
+              <rect x="-22" y="-12" width="44" height="25" rx="9" fill="#89cae7" />
+              <path d="M-13 3l8-8M0 4l7-7" stroke="white" />
+            </g>
+          ))}
+        </g>
+      )
     case '토끼 귀':
       return (
         <g fill="#fff8ef">

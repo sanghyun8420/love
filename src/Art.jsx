@@ -191,10 +191,11 @@ export function Stone({
   plump,
   fedAt,
   washedAt,
+  dirtExtra,
   outfit,
   showNeeds = false,
 }) {
-  const stats = useNeeds(showNeeds, fedAt, washedAt)
+  const stats = useNeeds(showNeeds, fedAt, washedAt, dirtExtra)
   const hungry = !happy && stats.hunger >= 66
   const stage = usePlumpness({ plump, fedAt })
   const size = stage / maxPlump

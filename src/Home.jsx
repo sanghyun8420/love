@@ -1,3 +1,4 @@
+import { foodIcons } from './food.js'
 import React, { useState } from 'react'
 import {
   ChevronRight,
@@ -33,27 +34,32 @@ export const symbols = {
   '게임 중': '🎮',
   '밥 먹는 중': '🍚',
   기타: '✏️',
-  딸기: '🍓',
-  주먹밥: '🍙',
-  푸딩: '🍮',
-  사과: '🍎',
-  도넛: '🍩',
-  피자: '🍕',
-  엽떡: '🌶️',
-  불고기: '🥩',
-  비빔밥: '🥗',
-  돈까스: '🍛',
-  김밥: '🍙',
-  라면: '🍜',
-  초밥: '🍣',
-  치킨: '🍗',
-  햄버거: '🍔',
-  만두: '🥟',
-  김치찌개: '🍲',
-  아이스크림: '🍦',
+  ...foodIcons,
 }
 export function SymbolIcon({ value }) {
-  if (['엽떡', '불고기', '비빔밥', '돈까스'].includes(value)) return <Dish name={value} />
+  if (
+    [
+      '엽떡',
+      '불고기',
+      '비빔밥',
+      '돈까스',
+      '딸기 콘',
+      '초코 콘',
+      '민트초코',
+      '망고 젤라토',
+      '짜장면',
+      '짬뽕',
+      '양념치킨',
+      '치즈 피자',
+      '딸기우유',
+      '연어덮밥',
+      '볶음밥',
+      '냉면',
+      '우동',
+      '마라탕',
+    ].includes(value)
+  )
+    return <Dish name={value} />
   if (value === '공부 중') return <Book />
   if (value === '기분 좋아') return <Smile />
   return <span aria-hidden="true">{Object.hasOwn(symbols, value) ? symbols[value] : '💬'}</span>
