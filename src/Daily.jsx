@@ -87,15 +87,17 @@ export function Daily(props) {
         {today ? (
           <Answer key={today.date} entry={today} {...props} />
         ) : (
-          <p>준비된 질문을 모두 만났어요. 내일의 질문을 직접 적어 보세요.</p>
+          <p>준비된 질문을 모두 만났어요.{daily.canAdd && ' 내일의 질문을 직접 적어 보세요.'}</p>
         )}
       </article>
       <div className="daily-note">한국 시간으로 밤 12시에 새 질문이 하나씩 열려요.</div>
-      <button className="row queue" onClick={() => open('dailyAdd')}>
-        <Plus size={19} />
-        질문 추가하기
-        <ChevronRight size={16} />
-      </button>
+      {daily.canAdd && (
+        <button className="row queue" onClick={() => open('dailyAdd')}>
+          <Plus size={19} />
+          질문 추가하기
+          <ChevronRight size={16} />
+        </button>
+      )}
       {past.length > 0 && (
         <>
           <h3>지난 질문 {past.length}개</h3>
@@ -123,6 +125,7 @@ export function Daily(props) {
 }
 export function DailyForm({ db, send, saving, close, notify }) {
   const [title, set] = useState('')
+  if (!db.daily?.canAdd) return null
   async function submit(e) {
     e.preventDefault()
     if (saving || !title.trim()) return

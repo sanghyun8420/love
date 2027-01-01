@@ -263,3 +263,30 @@
 .map-credit a {
   color: inherit;
 }
+/* Leave a little room for growing cheeks while the two stones sit together. */
+.pets .stone {
+  position: relative;
+  left: calc(-7.6% * var(--roundness));
+}
+.pets .p1 .stone {
+  left: calc(7.6% * var(--roundness));
+}
+.score .stone {
+  scale: calc(1 - 0.1 * var(--roundness));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stone path,
+  .stone ellipse,
+  .stone g {
+    transition:
+      d 0.32s ease-out,
+      rx 0.32s,
+      ry 0.32s,
+      transform 0.32s ease-out;
+  }
+  .pets .body .stone {
+    transition:
+      left 0.32s ease-out,
+      translate 0.2s;
+  }
+}

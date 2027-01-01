@@ -82,6 +82,7 @@ export function pollAction(data, me, cmd) {
     check(
       poll && Number.isInteger(cmd.choice) && cmd.choice >= 0 && cmd.choice < poll.options.length,
     )
+    check(!Object.hasOwn(poll.votes, me.code), '이미 투표했어요. 선택은 바꿀 수 없어요.', 409)
     poll.votes[me.code] = cmd.choice
   }
 }

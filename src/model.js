@@ -130,3 +130,12 @@ export function needs(person, now = Date.now()) {
   return { hunger: decay(person.fedAt, 12), dirt: decay(person.washedAt, 36) }
 }
 export const needsCare = (p) => p.hunger >= 66 || p.dirt >= 66
+
+// Size is independent of hunger. Save it only when a meal is consumed.
+export const maxPlump = 6
+export const digestMs = 4 * 3600000
+export function plumpLevel({ plump = 0, fedAt }, now = Date.now()) {
+  if (!fedAt) return 0
+  const digested = Math.max(0, Math.floor((now - fedAt) / digestMs))
+  return Math.max(0, Math.min(maxPlump, plump) - digested)
+}

@@ -102,6 +102,10 @@
   overflow: hidden;
   justify-content: space-between;
 }
+.poll > button:disabled[aria-pressed] {
+  opacity: 1;
+  transform: none;
+}
 .poll > button i {
   position: absolute;
   inset: 0 auto 0 0;

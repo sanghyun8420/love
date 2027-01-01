@@ -8,6 +8,8 @@ import { updateCalendar } from './calendar.js'
 import { pushSummon } from './push.js'
 import {
   editProfile,
+  maxPlump,
+  plumpLevel,
   foods,
   inventory,
   moods,
@@ -203,9 +205,11 @@ function apply(data, current, command, now) {
     if (kind !== 'pat')
       check(partner && target === partner.code, '짝꿍 돌멩이만 씻기고 먹일 수 있어요.')
     if (foods.includes(kind)) {
-      partner.fedAt = Date.now()
       const n = foods.indexOf(kind)
       check(me.foods[n] > 0, '간식이 다 떨어졌어요.')
+      const fedAt = Date.now()
+      partner.plump = Math.min(maxPlump, plumpLevel(partner, fedAt) + 1)
+      partner.fedAt = fedAt
       patch.foods = inventory(me.foods)
       patch.foods[n]--
     } else check(kind === 'pat' || kind === 'wash')
@@ -245,7 +249,7 @@ async function connect(db, room, current, command) {
   const users = { [current]: me, [code]: other }
   initializePets(users)
   const now = today()
-  const data = { users, daily: { start: now, answers: {}, custom: [] } }
+  const data = { users, daily: { start: now, editor: code, answers: {}, custom: [] } }
   const version = Math.max(target.version, room.version) + 1
   // Both snapshots must still be solo rooms at the observed revisions.
   // D1 runs the update and retirement of the second room atomically.
@@ -286,6 +290,8 @@ export async function api(request, db, session, command, ctx) {
     // Set a shared first quiz day for couples who linked before the feature shipped.
     const initDaily = room.partner && !data.daily
     if (initDaily) data.daily = { start: now, answers: {}, custom: [] }
+    // Existing rooms default to the invitation owner unless an editor was assigned.
+    if (data.daily) data.daily.editor ??= room.owner
     const initCare = room.partner && Object.values(data.users).some((p) => !p.fedAt || !p.washedAt)
     if (initCare) initializePets(data.users)
     const due = room.partner && !command ? remind(data) : []

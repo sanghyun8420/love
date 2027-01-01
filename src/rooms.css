@@ -618,3 +618,54 @@
 .room-top button {
   touch-action: manipulation;
 }
+.round-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #94604b;
+  font-size: 13px;
+  font-weight: 800;
+}
+.round-meter i {
+  width: 10px;
+  height: 10px;
+  background: #f4e4d3;
+  border-radius: 50%;
+  transition: background 0.25s;
+}
+.round-meter i:first-child {
+  margin-left: 4px;
+}
+.round-meter i.filled {
+  background: #ff9563;
+  box-shadow: inset 0 -2px #d86d42;
+}
+.washroom .room-tip {
+  height: 44px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.water-toggle {
+  height: 44px;
+  border: 2px solid #fff;
+  border-radius: 22px;
+  padding: 0 24px;
+  background: #f6fcff;
+  color: #346487;
+  box-shadow: 0 4px #82b6d0;
+  font-size: 16px;
+}
+.water {
+  min-height: 7%;
+}
+@media (max-width: 360px) {
+  .round-meter {
+    gap: 2px;
+    font-size: 12px;
+  }
+  .round-meter i {
+    width: 9px;
+    height: 9px;
+  }
+}

@@ -535,3 +535,78 @@
   user-select: none;
   -webkit-user-select: none;
 }
+.fruit-speed {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: #436e98;
+  margin: 0;
+  width: auto;
+}
+.fruit-speed svg {
+  position: absolute;
+  left: 8px;
+  pointer-events: none;
+}
+.fruit-speed::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  right: 10px;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.fruit-speed select {
+  margin: 0;
+  padding: 0 17px 0 27px;
+  min-height: 38px;
+  width: 99px;
+  height: 36px;
+  background-color: #ffffffed;
+  color: inherit;
+  border: 0;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.orchard-tools {
+  container-type: inline-size;
+  white-space: nowrap;
+}
+@container (max-width:300px) {
+  .orchard-tools strong span {
+    display: none;
+  }
+  .orchard-tools strong {
+    font-size: 13px;
+  }
+  .orchard-tools button {
+    padding-inline: 7px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .fruit-speed select {
+    width: 89px;
+    padding-left: 22px;
+    font-size: 13px;
+  }
+  .fruit-speed svg {
+    left: 5px;
+  }
+}
+@container (max-width:236px) {
+  .orchard-tools button svg,
+  .fruit-speed svg {
+    display: none;
+  }
+  .fruit-speed select {
+    width: 72px;
+    padding-left: 6px;
+  }
+}

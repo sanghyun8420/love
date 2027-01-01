@@ -1,4 +1,5 @@
-import React, { useId } from 'react'
+import React, { useEffect, useId, useState } from 'react'
+import { maxPlump, plumpLevel, digestMs } from './model'
 
 export function Love({ className = '' }) {
   return (
@@ -137,7 +138,43 @@ function Eyes({ mood, n, happy }) {
     </g>
   )
 }
-export function Stone({ color = '구름', accessory, side = 0, happy = false, mood }) {
+export function usePlumpness({ plump = 0, fedAt }) {
+  const [, tick] = useState(0)
+  const level = plumpLevel({ plump, fedAt })
+  useEffect(() => {
+    if (!level) return
+    const next = fedAt + (plump - level + 1) * digestMs
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, next - Date.now()) + 50)
+    return () => clearTimeout(timer)
+  }, [plump, level, fedAt])
+  return level
+}
+
+// Round the sides and lower belly while keeping the base on the ground.
+// Precompute the outlines so dragging food or the shower doesn't rebuild them.
+function outlines(start, end) {
+  const numbers = /-?\d+/g
+  const target = end.match(numbers).map(Number)
+  return Array.from({ length: maxPlump + 1 }, (_, level) => {
+    let index = 0
+    return start.replace(numbers, (raw) =>
+      String(Math.round(+raw + ((target[index++] - raw) * level) / maxPlump)),
+    )
+  })
+}
+const silhouettes = [
+  outlines(
+    'M9 169C8 137 31 91 61 74C79 63 111 56 137 59C180 63 204 83 224 117C249 160 252 200 208 214C181 223 87 223 50 217C24 213 10 198 9 169Z',
+    'M-18 150C-15 112 15 72 49 55C73 43 108 38 137 40C187 41 228 62 254 105C281 151 265 193 219 211C170 230 73 228 29 213C-2 203 -21 182 -18 150Z',
+  ),
+  outlines(
+    'M11 171C7 140 26 106 50 83C72 61 98 55 131 58C180 59 213 91 231 131C254 183 233 210 195 217C161 224 87 222 54 216C29 212 14 198 11 171Z',
+    'M-17 152C-19 113 7 80 42 59C67 44 94 37 131 39C192 40 238 65 260 114C284 167 253 201 209 215C160 230 79 228 33 213C0 202 -15 183 -17 152Z',
+  ),
+]
+export function Stone({ color = '구름', accessory, side = 0, happy = false, mood, plump, fedAt }) {
+  const stage = usePlumpness({ plump, fedAt })
+  const size = stage / maxPlump
   const mouths = {
     '보고 싶어': 'M-6 10Q0 4 6 10',
     속상해: 'M-11 13 Q0 0 11 13',
@@ -147,12 +184,16 @@ export function Stone({ color = '구름', accessory, side = 0, happy = false, mo
   }
   const id = useId().replaceAll(':', '')
   const [light, mid, dark, spot, outline] = colors[color]
-  const shape = side
-    ? 'M11 171C7 140 26 106 50 83C72 61 98 55 131 58C180 59 213 91 231 131C254 183 233 210 195 217C161 224 87 222 54 216C29 212 14 198 11 171Z'
-    : 'M9 169C8 137 31 91 61 74C79 63 111 56 137 59C180 63 204 83 224 117C249 160 252 200 208 214C181 223 87 223 50 217C24 213 10 198 9 169Z'
+  const shape = silhouettes[side ? 1 : 0][stage]
+  const accessoryPosition =
+    accessory === '목도리'
+      ? 'translate(' + -23 * size + ' 0) scale(' + (1 + 0.184 * size) + ' 1)'
+      : 'translate(' + (accessory === '꽃핀' ? 9 * size : 0) + ' ' + -16 * size + ')'
   return (
     <svg
       className="stone"
+      data-plump={stage}
+      style={{ '--roundness': size }}
       viewBox="0 0 250 230"
       aria-hidden="true"
       strokeLinecap="round"
@@ -178,9 +219,35 @@ export function Stone({ color = '구름', accessory, side = 0, happy = false, mo
       </defs>
       <g clipPath={`url(#${id}clip)`}>
         <path d={shape} fill={`url(#${id}shade)`} />
-        <path d="M9 143Q15 205 81 206Q242 219 238 144L259 226H-3Z" fill={dark} opacity=".47" />
-        <path d="M45 113Q60 88 85 81" fill="none" stroke="#fff" opacity=".68" strokeWidth="11" />
-        <ellipse cx="100" cy="76" rx="5" ry="4" fill="#fff" opacity=".65" />
+        <path
+          d="M9 143Q15 205 81 206Q242 219 238 144L259 226H-3Z"
+          fill={dark}
+          opacity=".47"
+          transform={'translate(' + -30 * size + ' 0) scale(' + (1 + 0.24 * size) + ' 1)'}
+        />
+        <g transform={'translate(' + -9 * size + ' ' + -15 * size + ')'}>
+          <path d="M45 113Q60 88 85 81" fill="none" stroke="#fff" opacity=".68" strokeWidth="11" />
+          <ellipse cx="100" cy="76" rx="5" ry="4" fill="#fff" opacity=".65" />
+        </g>
+        {stage > 0 && (
+          <g opacity={size}>
+            <ellipse
+              cx="125"
+              cy="198"
+              rx={55 + size * 26}
+              ry={17 + size * 16}
+              fill="#fff8ed"
+              opacity=".63"
+            />
+            <path
+              d="M110 196Q125 204 140 196"
+              stroke={outline}
+              strokeOpacity=".30"
+              strokeWidth="3"
+              fill="none"
+            />
+          </g>
+        )}
         <g fill={spot} opacity=".42" transform={side ? 'translate(250 0) scale(-1 1)' : ''}>
           <ellipse cx="185" cy="101" rx="5" ry="4" transform="rotate(26 185 101)" />
           <circle cx="170" cy="103" r="2.5" />
@@ -191,7 +258,8 @@ export function Stone({ color = '구름', accessory, side = 0, happy = false, mo
           <ellipse cx="205" cy="190" rx="4.5" ry="3" />
         </g>
         <rect
-          width="250"
+          x="-24"
+          width="298"
           height="230"
           filter={`url(#${id}grain)`}
           opacity=".25"
@@ -200,7 +268,7 @@ export function Stone({ color = '구름', accessory, side = 0, happy = false, mo
       </g>
       <path d={shape} fill="none" stroke={outline} strokeWidth="5" />
       <g
-        transform={`translate(${side ? 111 : 139} 147)`}
+        transform={`translate(${side ? 111 : 139} ${147 - 14 * size})`}
         fill="#403638"
         stroke="#403638"
         strokeWidth="4.6"
@@ -208,7 +276,12 @@ export function Stone({ color = '구름', accessory, side = 0, happy = false, mo
         {[-1, 1].map((n) => (
           <g key={n} transform={`translate(${n * 37} 0)`}>
             <g transform={`translate(${n * 17} 17)`}>
-              <ellipse rx="23" ry="13" fill={`url(#${id}pink)`} stroke="none" />
+              <ellipse
+                rx={23 + size * 10}
+                ry={13 + size * 6}
+                fill={`url(#${id}pink)`}
+                stroke="none"
+              />
               <path d="M-7 2l2 -5M0 2l2 -5M7 2l2 -5" stroke="#ef818b" strokeWidth="1.8" />
             </g>
             <Eyes n={n} mood={mood} happy={happy} />
@@ -224,7 +297,7 @@ export function Stone({ color = '구름', accessory, side = 0, happy = false, mo
           strokeWidth="4"
         />
       </g>
-      <g stroke={outline} strokeWidth="4.4">
+      <g stroke={outline} strokeWidth="4.4" transform={accessoryPosition}>
         <Accessory type={accessory} />
       </g>
     </svg>

@@ -7,7 +7,7 @@ import { fresh, place } from '../src/puzzle.js'
 
 import { prompts } from './prompts.js'
 import { schedule } from './daily.js'
-import { anniversary, today, add } from '../src/model.js'
+import { anniversary, today, add, maxPlump, plumpLevel, digestMs } from '../src/model.js'
 
 function local() {
   const sql = new DatabaseSync(':memory:')
@@ -233,6 +233,9 @@ test('365 different prompts, one per KST day, custom questions defer rather than
   await call('couple', { type: 'dailyAdd', title: '미리' }, a.cookie, 400)
   const link = await call('couple', { type: 'connect', code: a.code }, b.cookie)
   const answer = { type: 'dailyAnswer', date: start, text: '비밀 답변' }
+  assert.equal(link.daily.canAdd, false)
+  assert.equal(link.daily.next, undefined)
+  await call('couple', { type: 'dailyAdd', title: '예약 시도', editor: b.code }, b.cookie, 403)
   assert.equal(link.daily.entries.length, 1)
   assert.equal(link.daily.entries[0].title, prompts[0])
   assert.ok(!JSON.stringify(link).includes(prompts[1]))
@@ -247,6 +250,7 @@ test('365 different prompts, one per KST day, custom questions defer rather than
   assert.equal(shown.daily.entries[0].theirs, answer.text)
   const custom = await call('couple', { type: 'dailyAdd', title: '나중에 여는 질문' }, a.cookie)
   const next = add(start, 1)
+  assert.equal(custom.daily.canAdd, true)
   assert.equal(custom.daily.next, add(next, 1))
   assert.deepEqual(custom.daily.queued, [])
   assert.ok(!JSON.stringify(custom).includes('나중에 여는 질문'))
@@ -482,7 +486,7 @@ test('new quizzes support editing, multiple answers, alternate wording and OX, p
   assert.deepEqual((await call('couple', null, a.cookie)).users[a.code].questions[0], memory)
 })
 
-test('polls stay in the room and changing a vote replaces it', async () => {
+test('polls stay in the room and a first vote, including choice zero, cannot be replaced', async () => {
   const { call, register } = local()
   const a = await register('poll1'),
     b = await register('poll2'),
@@ -495,8 +499,25 @@ test('polls stay in the room and changing a vote replaces it', async () => {
   await call('couple', v, c.cookie, 400)
   await call('couple', { ...v, choice: 3 }, a.cookie, 400)
   await Promise.all([a, b].map((u) => call('couple', v, u.cookie)))
-  const after = await call('couple', { ...v, choice: 2 }, a.cookie)
-  assert.deepEqual(after.polls[0].votes, { [a.code]: 2, [b.code]: 0 })
+  const before = await call('couple', null, a.cookie)
+  await call('couple', { ...v, choice: 2 }, a.cookie, 409)
+  await call('couple', v, b.cookie, 409)
+  const after = await call('couple', null, a.cookie)
+  assert.equal(after.version, before.version)
+  assert.deepEqual(after.polls[0].votes, { [a.code]: 0, [b.code]: 0 })
+  const next = await call('couple', poll, b.cookie)
+  const vote = { ...v, id: next.polls[0].id }
+  const results = await Promise.allSettled(
+    [1, 2].map((choice) => call('couple', { ...vote, choice }, a.cookie)),
+  )
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
+  assert.match(results.find((r) => r.status === 'rejected').reason.message, /이미 투표/)
+  const stored = await call('couple', null, b.cookie)
+  assert.deepEqual(
+    stored.polls[0].votes,
+    results.find((r) => r.status === 'fulfilled').value.polls[0].votes,
+  )
+  assert.deepEqual(stored.polls[1].votes, before.polls[0].votes)
   assert.deepEqual((await call('couple', null, c.cookie)).polls, [])
 })
 test('only partner can wash or feed, old inventory is extended, status and rough area can be cleared', async (t) => {
@@ -718,4 +739,72 @@ test('수박정원 연쇄 합치기도 과일 한 쌍당 보석하트 한 개를
   assert.equal(after.users[a.code].melon.state.bodies.length, 1)
   assert.equal(after.earned, 2)
   assert.equal(after.users[a.code].gems, 2)
+})
+
+test('연속 식사는 짝꿍만 통통하게 만들며, 최대 여섯 단계에서 네 시간마다 한 단계씩 줄어든다', async (t) => {
+  const { call, register } = local()
+  let now = Date.parse('2027-01-01T00:00:00Z')
+  t.mock.method(Date, 'now', () => now)
+  const me = await register('round11'),
+    mate = await register('round22')
+  const linked = await call('couple', { type: 'connect', code: me.code }, mate.cookie)
+  const feed = (kind, expect = 200) =>
+    call('couple', { type: 'care', target: mate.code, kind }, me.cookie, expect)
+  const level = async () => plumpLevel((await call('couple', null, mate.cookie)).users[mate.code])
+  assert.equal(maxPlump, 6)
+  assert.equal(digestMs, 4 * 3600000)
+  assert.equal(plumpLevel(linked.users[mate.code]), 0)
+  await call('couple', { type: 'edit', patch: { plump: 6 } }, mate.cookie, 400)
+  await feed('엽떡', 400)
+  assert.equal(await level(), 0)
+  let eaten = 0
+  for (const item of ['딸기', '딸기', '주먹밥', '주먹밥', '푸딩', '푸딩', '사과']) {
+    const r = await feed(item)
+    assert.equal(plumpLevel(r.users[me.code]), 0)
+    assert.equal(plumpLevel(r.users[mate.code]), Math.min(++eaten, maxPlump))
+    assert.equal(r.users[me.code].gems, Math.min(eaten, 3))
+  }
+  now += digestMs - 1
+  assert.equal(await level(), 6)
+  now += 1
+  assert.equal(await level(), 5)
+  await feed('wash')
+  await feed('pat')
+  now += 2 * digestMs
+  assert.equal(await level(), 3)
+  await feed('딸기', 400)
+  assert.equal(await level(), 3)
+  await feed('도넛')
+  assert.equal(await level(), 4)
+  now += 24 * 3600000
+  assert.equal(await level(), 0)
+})
+
+test('지정된 한 계정만 하루 질문을 추가하고 두 사람 모두 답한다', async () => {
+  const { register, call, sql } = local()
+  const a = await register('author11'),
+    b = await register('author22')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  sql
+    .prepare("UPDATE love_rooms SET data=json_remove(data,'$.daily.editor') WHERE owner=?")
+    .run(a.code)
+  assert.equal((await call('couple', null, a.cookie)).daily.canAdd, true)
+  assert.equal((await call('couple', null, b.cookie)).daily.canAdd, false)
+  sql
+    .prepare("UPDATE love_rooms SET data=json_set(data,'$.daily.editor',partner) WHERE owner=?")
+    .run(a.code)
+  const q = { type: 'dailyAdd', title: '즐거웠던 여행은?' }
+  await call('couple', { type: 'edit', patch: { editor: a.code } }, a.cookie, 400)
+  await call('couple', { ...q, editor: a.code }, a.cookie, 403)
+  const saved = await call('couple', q, b.cookie)
+  assert.equal(saved.daily.canAdd, true)
+  assert.equal(saved.daily.next, add(saved.now, 2))
+  const hidden = await call('couple', null, a.cookie)
+  assert.equal(hidden.daily.canAdd, false)
+  assert.equal(hidden.daily.next, undefined)
+  assert.ok(!JSON.stringify(hidden).includes(q.title))
+  const answer = { type: 'dailyAnswer', date: hidden.now, text: '서울' }
+  await call('couple', answer, a.cookie)
+  const both = await call('couple', { ...answer, text: '부산' }, b.cookie)
+  assert.equal(both.daily.entries[0].theirs, '서울')
 })

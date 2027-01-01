@@ -54,7 +54,7 @@ export function useCouple(notify) {
           setDb({ login: true })
           setIssue('')
           return true
-        } else if (response.status === 403 || !latest.current) {
+        } else if (!latest.current || (!command && response.status === 403)) {
           latest.current = null
           setDb(null)
           setIssue(data.error)

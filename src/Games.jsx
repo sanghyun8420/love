@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Blocks, Scores } from './Garden'
 import { FRUITS, drawFruit } from './melon/fruits.js'
 import { advance, restore, startTurn, finishTurn } from './melon/round'
-import { RotateCcw, MoveHorizontal } from 'lucide-react'
+import { RotateCcw, MoveHorizontal, Gauge } from 'lucide-react'
 
 // Cache each fruit's vector art once per canvas, then rotate the bitmap for
 // each body. Rerasterizing every path and gradient dominated busy boards.
@@ -26,9 +26,28 @@ function makePainter(ctx) {
   }
 }
 
+const speeds = [1, 1.2, 1.4, 1.7, 2.15]
+const speedKey = 'mongdol-melon-speed'
+function readSpeed() {
+  try {
+    const value = Number(localStorage.getItem(speedKey))
+    if (speeds.includes(value)) return value
+  } catch {}
+  return 1.4
+}
+
 function Melon(props) {
   const { me, send, saving, beginMove } = props
   const game = me.melon
+  const [speed, setSpeed] = useState(readSpeed)
+  const rate = useRef(speed)
+  function pace(e) {
+    rate.current = Number(e.target.value)
+    setSpeed(rate.current)
+    try {
+      localStorage.setItem(speedKey, String(rate.current))
+    } catch {}
+  }
   const canvas = useRef(null),
     aim = useRef(300),
     playing = useRef(null)
@@ -60,7 +79,7 @@ function Melon(props) {
         const dt = Math.min(64, Math.max(0, now - play.prev))
         play.prev = now
         // Preserve fixed physics steps and the full overflow countdown.
-        play.time += dt * (world.danger ? 1 : 2.15)
+        play.time += dt * (world.danger ? 1 : rate.current)
         while (play.time >= 1000 / 60) {
           play.time -= 1000 / 60
           if (!advance(world, ++play.frame)) {
@@ -243,7 +262,20 @@ function Melon(props) {
         )}
       </div>
       <div className="orchard-tools">
-        <strong>다음 과일　{FRUITS[game.next].name}</strong>
+        <strong>
+          다음 <span>과일 </span>
+          {FRUITS[game.next].name}
+        </strong>
+        <label className="fruit-speed">
+          <Gauge size={16} aria-hidden="true" />
+          <select aria-label="과일 낙하 속도" value={speed} onChange={pace}>
+            {speeds.map((n) => (
+              <option key={n} value={n}>
+                {n}배
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           onClick={() => act('shake')}
           disabled={!game.shakes || !game.state?.bodies.length || waiting || busy || over}

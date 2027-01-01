@@ -156,33 +156,40 @@ function Polls({ db, me, other, send, saving, open }) {
           <p>주말 데이트 장소나 저녁 메뉴를 올리고 둘이 한 표씩 골라요.</p>
         </div>
       )}
-      {db.polls.map((p) => (
-        <article className="card poll" key={p.id}>
-          <small>
-            {db.users[p.author].name}의 투표 · {Object.keys(p.votes).length}/2명 참여
-          </small>
-          <h3>{p.title}</h3>
-          {p.options.map((label, i) => {
-            const voters = [me, other].filter((u) => p.votes[u.code] === i)
-            return (
-              <button
-                key={i}
-                disabled={!!saving}
-                aria-pressed={p.votes[me.code] === i}
-                onClick={() => send({ type: 'vote', id: p.id, choice: i })}
-              >
-                <i style={{ width: voters.length * 50 + '%' }} />
-                <span>
-                  {label}
-                  <small>{voters.map((u) => u.name).join(' · ')}</small>
-                </span>
-                <b>{voters.length}표</b>
-              </button>
-            )
-          })}
-          <p>선택을 바꾸려면 다른 보기를 눌러 주세요.</p>
-        </article>
-      ))}
+      {db.polls.map((p) => {
+        const voted = Object.hasOwn(p.votes, me.code)
+        return (
+          <article className="card poll" key={p.id}>
+            <small>
+              {db.users[p.author].name}의 투표 · {Object.keys(p.votes).length}/2명 참여
+            </small>
+            <h3>{p.title}</h3>
+            {p.options.map((label, i) => {
+              const voters = [me, other].filter((u) => p.votes[u.code] === i)
+              return (
+                <button
+                  key={i}
+                  disabled={!!saving || voted}
+                  aria-pressed={p.votes[me.code] === i}
+                  onClick={() => send({ type: 'vote', id: p.id, choice: i })}
+                >
+                  <i style={{ width: voters.length * 50 + '%' }} />
+                  <span>
+                    {label}
+                    <small>{voters.map((u) => u.name).join(' · ')}</small>
+                  </span>
+                  <b>{voters.length}표</b>
+                </button>
+              )
+            })}
+            <p>
+              {voted
+                ? '투표를 마쳤어요. 내 선택은 확정됐어요.'
+                : '한 번 투표하면 선택을 바꿀 수 없어요.'}
+            </p>
+          </article>
+        )
+      })}
     </>
   )
 }
@@ -367,7 +374,7 @@ export function QuestionForm({ send, saving, close, notify, draft, poll = false 
         <>
           <p>
             {poll
-              ? '둘이 한 표씩 고를 수 있어요.'
+              ? '한 사람에 한 표씩, 투표한 뒤에는 바꿀 수 없어요.'
               : '정답인 보기의 왼쪽 번호를 눌러 주세요. 여러 개를 선택할 수 있어요.'}
           </p>
           <Fields values={options} set={setOptions} ids={ids} select={poll ? null : setIds} />

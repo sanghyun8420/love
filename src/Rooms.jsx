@@ -1,8 +1,36 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Move, Store } from 'lucide-react'
-import { Stone } from './Art'
+import { Move, Store, Droplets } from 'lucide-react'
+import { Stone, usePlumpness } from './Art'
 import { SymbolIcon } from './Home'
-import { foods } from './model'
+import { foods, maxPlump } from './model'
+
+// Fast drags can suppress the following click. Consume the tap at touchend so
+// it never clicks through into the screen underneath when the room closes.
+function useRoomTap(action) {
+  const start = useRef(null)
+  return {
+    onTouchStart(e) {
+      start.current = e.touches.length === 1 ? e.touches[0] : null
+    },
+    onTouchCancel() {
+      start.current = null
+    },
+    onTouchEnd(e) {
+      const from = start.current
+      start.current = null
+      if (!from || !e.cancelable) return
+      e.preventDefault()
+      const to = e.changedTouches[0]
+      if (
+        !e.currentTarget.disabled &&
+        to.identifier === from.identifier &&
+        Math.hypot(from.clientX - to.clientX, from.clientY - to.clientY) <= 14
+      )
+        action()
+    },
+    onClick: action,
+  }
+}
 
 function Shower() {
   return (
@@ -64,6 +92,7 @@ function Wash({ other, complete, busy, done }) {
   const [foam, bubble] = useState([])
   const [pos, setPos] = useState({ x: 50, y: 10 })
   const [flow, spray] = useState(false)
+  const toggleWater = useRoomTap(() => spray((v) => !v))
   const [rinsed, setRinsed] = useState(0)
   const [held, hold] = useState(false)
   const room = useRef(null),
@@ -96,20 +125,21 @@ function Wash({ other, complete, busy, done }) {
   const finishing = useRef(false)
   useEffect(() => {
     if (rinsed < 100 || done || finishing.current) return
+    // Completing the wash pays once. The shower keeps running independently.
     finishing.current = true
-    spray(false)
-    hold(false)
-    handle.current = null
+    clearTimeout(timer.current)
+    spray(true)
     complete('wash').then((ok) => {
       if (ok) bubble([])
       else {
         setRinsed(0)
         finishing.current = false
+        if (!handle.current) spray(false)
       }
     })
   }, [rinsed, done, complete])
   function startWater(e) {
-    if (busy || done || handle.current || !e.isPrimary || e.button !== 0) return
+    if (handle.current || !e.isPrimary || e.button !== 0) return
     clearTimeout(timer.current)
     const r = head.current.getBoundingClientRect()
     handle.current = {
@@ -137,6 +167,7 @@ function Wash({ other, complete, busy, done }) {
     handle.current = null
     hold(false)
     clearTimeout(timer.current)
+    if (finishing.current) return
     if (cancelled) {
       spray(false)
       return
@@ -184,7 +215,7 @@ function Wash({ other, complete, busy, done }) {
           <i
             style={{
               width: (done ? 100 : full ? rinsed : (foam.length / 18) * 100) + '%',
-              background: full ? '#38b8b0' : undefined,
+              background: full || done ? '#38b8b0' : undefined,
             }}
           />
         </div>
@@ -222,7 +253,6 @@ function Wash({ other, complete, busy, done }) {
           ref={head}
           aria-label="샤워기 움직이기"
           className={'shower-handle' + (held ? ' held' : '')}
-          disabled={busy || done}
           onPointerDown={startWater}
           onPointerMove={moveWater}
           onPointerUp={release}
@@ -231,14 +261,14 @@ function Wash({ other, complete, busy, done }) {
           onContextMenu={(e) => e.preventDefault()}
           onClick={(e) => {
             if (!e.detail && !handle.current) {
-              setPos({ x: 50, y: 20 })
+              if (!done) setPos({ x: 50, y: 20 })
               spray(true)
               stopWater()
             }
           }}
         >
           <Shower />
-          {!flow && !done && pos.y < 30 && <Move size={24} />}
+          {!flow && pos.y < 30 && <Move size={24} />}
         </button>
         {flow && (
           <div className="water">
@@ -290,17 +320,23 @@ function Wash({ other, complete, busy, done }) {
         </div>
       </div>
       <div className="room-tip">
-        {done
-          ? '샤워를 마쳤어요.'
-          : full
-            ? '샤워기를 원하는 곳으로 끌어 보세요.'
-            : '손가락으로 돌멩이를 쓱쓱 문질러요.'}
+        {done ? (
+          <button className="water-toggle" {...toggleWater}>
+            <Droplets size={19} />
+            {flow ? '물 끄기' : '물 켜기'}
+          </button>
+        ) : full ? (
+          '샤워기를 원하는 곳으로 끌어 보세요.'
+        ) : (
+          '손가락으로 돌멩이를 쓱쓱 문질러요.'
+        )}
       </div>
     </>
   )
 }
 
 function Kitchen({ other, me, complete, busy, shop, notify }) {
+  const level = usePlumpness(other)
   const [last, ate] = useState(null)
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -329,6 +365,7 @@ function Kitchen({ other, me, complete, busy, shop, notify }) {
       timer.current = setTimeout(() => ate(null), 1300)
     }
   }
+  const feedTap = useRoomTap(eat)
   function drop(e) {
     if (e.pointerId !== point.current) return
     release(e)
@@ -348,7 +385,9 @@ function Kitchen({ other, me, complete, busy, shop, notify }) {
           : !available.length
             ? '냉장고가 비었어요'
             : last && !drag
-              ? last + ' 냠냠! 더 먹여 줄까요?'
+              ? level === maxPlump
+                ? '배가 빵빵해졌어요!'
+                : last + ' 냠냠! 조금 더 통통해졌어요.'
               : '접시의 음식을 돌멩이 입으로 옮겨요'}
       </div>
       <div className="room-play">
@@ -359,7 +398,7 @@ function Kitchen({ other, me, complete, busy, shop, notify }) {
           aria-label="돌멩이에게 먹이기"
           className={'room-stone dining ' + (near ? 'expecting' : '')}
           disabled={busy || !available.length}
-          onClick={eat}
+          {...feedTap}
         >
           <Stone {...other} side={1} happy={!!(near || busy || last)} />
           {last && <span className="yum">♥</span>}
@@ -410,6 +449,19 @@ function Kitchen({ other, me, complete, busy, shop, notify }) {
       <div className="pantry">
         <h3>
           냉장고
+          <span
+            className="round-meter"
+            role="meter"
+            aria-label="통통함"
+            aria-valuenow={level}
+            aria-valuemin={0}
+            aria-valuemax={maxPlump}
+          >
+            통통함
+            {Array.from({ length: maxPlump }, (_, i) => (
+              <i key={i} className={i < level ? 'filled' : ''} />
+            ))}
+          </span>
           <button className="text" onClick={shop}>
             <Store size={16} />
             상점
@@ -471,12 +523,13 @@ export function CareRoom({ bath, other, me, send, go, toast, notify }) {
     working.current = false
     return ok
   }
+  const backTap = useRoomTap(() => leave())
   const Scene = bath ? Wash : Kitchen
   const reward = toast?.match(/^보석하트 \+(\d+)개$/)
   return (
     <main className={'care-room ' + (bath ? 'washroom' : 'kitchen')}>
       <div className="room-top">
-        <button onClick={() => leave()}>돌아가기</button>
+        <button {...backTap}>돌아가기</button>
         <h1>
           {other.pet}의 {bath ? '샤워실' : '주방'}
         </h1>

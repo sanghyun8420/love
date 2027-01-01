@@ -32,10 +32,12 @@ export function dailyView(daily, me, now) {
       theirs: mine ? replies[me.partner] : undefined,
     }
   })
+  const canAdd = daily.editor === me.code
   const last = daily.custom.at(-1)?.date
   return {
     entries,
-    next: add(last > now ? last : now, 1),
+    canAdd,
+    next: canAdd ? add(last > now ? last : now, 1) : undefined,
     // Older installed clients still read queued.length. Never send future titles.
     queued: [],
   }
@@ -43,6 +45,7 @@ export function dailyView(daily, me, now) {
 export function dailyAction(daily, me, command, now) {
   check(me.partner && daily, '먼저 짝꿍과 연결해 주세요.')
   if (command.type === 'dailyAdd') {
+    check(daily.editor === me.code, '하루 퀴즈 질문을 추가할 권한이 없어요.', 403)
     const last = daily.custom.at(-1)?.date
     const date = add(last > now ? last : now, 1)
     daily.custom.push({ date, title: label(command.title, 180), author: me.code })
