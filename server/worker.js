@@ -1,3 +1,4 @@
+import { checkCare } from './care.js'
 import { pushSettings } from './push.js'
 import { api } from './api.js'
 import { authenticate, logout, sessionId } from './auth.js'
@@ -7,6 +8,10 @@ async function handle(request, env, ctx) {
   const path = url.pathname
   if (!path.startsWith('/api/')) return env.ASSETS.fetch(request)
   const db = env.DB
+  if (path === '/api/care-check' && request.method === 'POST') {
+    await checkCare(db, url.origin)
+    return new Response(null, { status: 204 })
+  }
   let input = null
   if (request.method === 'POST') {
     check(

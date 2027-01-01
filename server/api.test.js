@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync, readdirSync } from 'node:fs'
 import worker from './worker.js'
+import { fresh, place } from '../src/puzzle.js'
 
 import { prompts } from './prompts.js'
 import { schedule } from './daily.js'
@@ -410,4 +411,210 @@ test('activities can be preset, custom, updated by either partner or cleared', a
   }
   for (const invalid of ['가'.repeat(21), '   ', '둘\n셋', 123, ['게임 중']])
     await update(invalid, 400)
+})
+
+test('new quizzes support editing, multiple answers, alternate wording and OX, preserving old memories', async () => {
+  const { sql, register, call } = local()
+  const a = await register('choice1'),
+    b = await register('choice2')
+  const room = JSON.parse(sql.prepare('SELECT data FROM love_rooms WHERE owner=?').get(a.code).data)
+  const memory = { id: 'old-record', title: '예전 문제', answer: '추억', time: 23 }
+  room.users[a.code].questions.push(memory)
+  sql.prepare('UPDATE love_rooms SET data=? WHERE owner=?').run(JSON.stringify(room), a.code)
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  const create = {
+    type: 'question',
+    kind: 'choice',
+    title: '두 가지를 골라요',
+    options: ['참외', '수박', '귤'],
+    correctIds: [2, 0],
+  }
+  const question = (r) => r.users[a.code].questions.at(-1)
+  await call('couple', { ...create, correctIds: [] }, a.cookie, 400)
+  await call('couple', { ...create, options: ['수박', '수박'] }, a.cookie, 400)
+  await call('couple', { ...create, type: 'revise', id: 'old-record' }, a.cookie, 409)
+  const first = question(await call('couple', create, a.cookie))
+  const edit = {
+    ...create,
+    id: first.id,
+    revision: first.revision,
+    type: 'revise',
+    title: '수정된 문제',
+  }
+  await call('couple', edit, b.cookie, 409)
+  const edited = question(await call('couple', edit, a.cookie))
+  assert.equal(edited.revision, 2)
+  const hidden = question(await call('couple', null, b.cookie))
+  assert.equal(hidden.title, edit.title)
+  assert.equal(hidden.correctIds, undefined)
+  assert.equal(hidden.answer, undefined)
+  const attempt = { type: 'submitAnswer', id: edited.id, ids: [0, 2] }
+  await call('couple', attempt, b.cookie, 409)
+  await call('couple', { ...attempt, revision: 2, ids: [2, 2] }, b.cookie, 400)
+  const solved = question(await call('couple', { ...attempt, revision: 2 }, b.cookie))
+  assert.equal(solved.submission.correct, true)
+  await call('couple', { ...edit, revision: 2 }, a.cookie, 409)
+  const ox = question(await call('couple', { ...create, kind: 'ox', correctIds: [1] }, a.cookie))
+  await call('couple', { type: 'submitAnswer', id: ox.id, ids: [0, 1] }, b.cookie, 400)
+  const marked = question(
+    await call('couple', { type: 'submitAnswer', id: ox.id, ids: [0] }, b.cookie),
+  )
+  assert.equal(marked.answer, 'X')
+  assert.equal(marked.submission.text, 'O')
+  assert.equal(marked.submission.correct, false)
+  const essay = question(
+    await call(
+      'couple',
+      { type: 'question', kind: 'essay', title: '별명', answer: '하트', alternatives: ['heart'] },
+      a.cookie,
+    ),
+  )
+  assert.equal(question(await call('couple', null, b.cookie)).alternatives, undefined)
+  const result = await call(
+    'couple',
+    { type: 'submitAnswer', id: essay.id, text: 'Hea rt' },
+    b.cookie,
+  )
+  assert.ok(question(result).submission.correct)
+  assert.deepEqual((await call('couple', null, a.cookie)).users[a.code].questions[0], memory)
+})
+
+test('polls stay in the room and changing a vote replaces it', async () => {
+  const { call, register } = local()
+  const a = await register('poll1'),
+    b = await register('poll2'),
+    c = await register('poll3')
+  const poll = { type: 'poll', title: '데이트', options: ['산책', '영화', '도서관'] }
+  await call('couple', poll, a.cookie, 400)
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  const state = await call('couple', poll, a.cookie)
+  const v = { type: 'vote', id: state.polls[0].id, choice: 0 }
+  await call('couple', v, c.cookie, 400)
+  await call('couple', { ...v, choice: 3 }, a.cookie, 400)
+  await Promise.all([a, b].map((u) => call('couple', v, u.cookie)))
+  const after = await call('couple', { ...v, choice: 2 }, a.cookie)
+  assert.deepEqual(after.polls[0].votes, { [a.code]: 2, [b.code]: 0 })
+  assert.deepEqual((await call('couple', null, c.cookie)).polls, [])
+})
+test('only partner can wash or feed, old inventory is extended, status and rough area can be cleared', async (t) => {
+  const { call, register, sql } = local()
+  const base = Date.parse('2027-01-01T02:00:00Z')
+  const clock = t.mock.method(Date, 'now', () => base)
+  const a = await register('bath1'),
+    b = await register('bath2')
+  const room = JSON.parse(sql.prepare('SELECT data FROM love_rooms WHERE owner=?').get(a.code).data)
+  room.users[a.code].foods = [2, 1, 0, 0, 1, 2]
+  sql.prepare('UPDATE love_rooms SET data=? WHERE owner=?').run(JSON.stringify(room), a.code)
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  await call(
+    'couple',
+    {
+      type: 'edit',
+      patch: { activity: '학교 가는 중', message: '곧 연락할게', place: '서울 근처' },
+    },
+    a.cookie,
+  )
+  const state = await call('couple', null, b.cookie)
+  assert.equal(state.users[a.code].place, '서울 근처')
+  assert.equal(state.users[a.code].message, '곧 연락할게')
+  assert.equal(state.users[a.code].activity, '학교 가는 중')
+  await call('couple', { type: 'edit', patch: { place: '', message: '' } }, a.cookie)
+  await call('couple', { type: 'edit', patch: { fedAt: 0 } }, a.cookie, 400)
+  for (const kind of ['딸기', 'wash'])
+    await call('couple', { type: 'care', target: a.code, kind }, a.cookie, 400)
+  clock.mock.mockImplementation(() => base + 24 * 3600000)
+  const hungry = await call('couple', null, a.cookie)
+  assert.match(hungry.users[a.code].notices[0], /밥과 샤워/)
+  const wash = await call('couple', { type: 'care', target: b.code, kind: 'wash' }, a.cookie)
+  assert.equal(wash.users[b.code].washedAt, Date.now())
+  assert.equal(wash.users[b.code].fedAt, base)
+  for (let i = 0; i < 3; i++)
+    await call('couple', { type: 'care', target: b.code, kind: 'pat' }, a.cookie)
+  const stock = await call('couple', { type: 'stock', item: '엽떡' }, a.cookie)
+  assert.deepEqual(stock.users[a.code].foods.slice(0, 7), [2, 1, 0, 0, 1, 2, 1])
+  const fed = await call('couple', { type: 'care', target: b.code, kind: '엽떡' }, a.cookie)
+  assert.equal(fed.users[b.code].fedAt, Date.now())
+  assert.equal(fed.users[a.code].foods[6], 0)
+  await call('couple', { type: 'care', target: b.code, kind: '엽떡' }, a.cookie, 400)
+})
+
+test('two games validate moves, calculate best and current scores and save both boards', async () => {
+  const { call, register } = local()
+  const a = await register('gamea'),
+    b = await register('gameb')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  const move = { type: 'move', turn: 0, slot: 0, index: 0, score: 999 }
+  const first = await call('couple', move, a.cookie)
+  assert.equal(first.users[a.code].game.score, 15)
+  await call('couple', move, a.cookie, 409)
+  await call('couple', { ...move, slot: 1, turn: 1 }, a.cookie, 400)
+  const second = await call('couple', { ...move, slot: 1, turn: 1, index: 23 }, a.cookie)
+  assert.equal(second.users[a.code].game.score, 55)
+  for (let turn = 0; turn < 2; turn++)
+    await call('couple', { type: 'melon', action: 'drop', x: 300, turn, score: 999 }, a.cookie)
+  const resumed = (await call('couple', null, a.cookie)).users[a.code]
+  assert.equal(resumed.melon.state.bodies.length, 1)
+  assert.equal(resumed.melon.score, 3)
+  const partner = (await call('couple', null, b.cookie)).users[a.code]
+  assert.deepEqual(partner.game, { score: 55, best: 55 })
+  assert.deepEqual(partner.melon, { score: 3, best: 3 })
+  const restarted = await call('couple', { type: 'melon', action: 'restart', turn: 2 }, a.cookie)
+  assert.equal(restarted.users[a.code].melon.score, 0)
+  assert.equal(restarted.users[a.code].melon.best, 3)
+  assert.equal(restarted.users[a.code].game.score, 55)
+})
+
+test('별돌 정원의 가로·세로 동시 삭제와 콤보, 새 판 기록', () => {
+  const game = fresh()
+  for (let i = 3; i < 7; i++) game.board[i] = 1
+  for (let i = 1; i < 7; i++) game.board[i * 7] = 2
+  const next = place(game, 1, 0)
+  assert.equal(next.cleared.length, 13)
+  assert.ok(next.board.every((v) => !v))
+  assert.equal(next.combo, 1)
+  assert.equal(next.score, 115)
+  assert.equal(place(next, 1, 0), null)
+  assert.equal(fresh(next).best, next.score)
+})
+
+test('돌봄 알림은 낮에 동의한 기기에만 하루에 한 번 전송', async (t) => {
+  const { register, call } = local()
+  let clock = Date.parse('2027-01-01T02:00:00Z')
+  t.mock.method(Date, 'now', () => clock)
+  const post = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 201 }))
+  const a = await register('buddy1'),
+    b = await register('buddy2')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  await call('push', null, a.cookie)
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, [
+    'deriveBits',
+  ])
+  const p256dh = Buffer.from(await crypto.subtle.exportKey('raw', pair.publicKey)).toString(
+    'base64url',
+  )
+  const auth = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/test_only'
+  await call('push', { enabled: true, endpoint, care: { auth, p256dh } }, a.cookie)
+  await call('push', { enabled: true, endpoint: endpoint + '2' }, b.cookie)
+  assert.equal((await call('push', null, a.cookie)).care, true)
+  clock += 14 * 3600000
+  await call('care-check', {}, '', 204)
+  assert.equal(post.mock.callCount(), 0)
+  clock += 10 * 3600000
+  await call('care-check', {}, '', 204)
+  assert.equal(post.mock.callCount(), 1)
+  const [url, request] = post.mock.calls[0].arguments
+  assert.equal(url, endpoint)
+  assert.ok(request.body.byteLength > 4)
+  const live = await call('couple', null, a.cookie)
+  assert.match(live.users[a.code].notices[0], /샤워/)
+  clock += 3600000
+  await call('care-check', {}, '', 204)
+  assert.equal(post.mock.callCount(), 1)
+  await call('push', { enabled: true, endpoint }, a.cookie)
+  assert.equal((await call('push', null, a.cookie)).care, false)
+  clock += 86400000
+  await call('care-check', {}, '', 204)
+  await call('couple', null, a.cookie)
+  assert.equal(post.mock.callCount(), 1)
 })

@@ -36,11 +36,13 @@ async function request(body) {
   if (!response.ok) throw Error(data.error)
   return data
 }
-async function subscribe(reg, publicKey, old) {
+async function subscribe(reg, publicKey, old, care = false) {
   const subscription =
     old ||
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey }))
-  await request({ enabled: true, endpoint: subscription.endpoint })
+  const keys = care ? subscription.toJSON().keys : null
+  if (care && !keys?.p256dh) throw Error('missing subscription')
+  await request({ enabled: true, endpoint: subscription.endpoint, care: keys })
 }
 
 export function useNotifications(code, notify) {
@@ -66,7 +68,8 @@ export function useNotifications(code, notify) {
       if (!active) return
       let enabled = data.enabled && !!old && Notification.permission === 'granted'
       if (!enabled && choice === 'on' && old && Notification.permission === 'granted') {
-        await subscribe(reg, data.publicKey, old)
+        await subscribe(reg, data.publicKey, old, preference(code + '-care') === 'on')
+        data.care = preference(code + '-care') === 'on'
         enabled = true
       }
       if (active) {
@@ -81,13 +84,14 @@ export function useNotifications(code, notify) {
       active = false
     }
   }, [code, attempt])
-  async function toggle() {
+  async function toggle(withCare = false) {
     if (busy) return
     if (!config) {
       retry((n) => n + 1)
       return
     }
-    const enabled = !config.enabled
+    const enabled = withCare || !config.enabled
+    const care = withCare && !config.care
     wait(true)
     warn('')
     try {
@@ -101,15 +105,24 @@ export function useNotifications(code, notify) {
         return
       }
       const old = await config.reg.pushManager.getSubscription()
-      if (enabled) await subscribe(config.reg, config.publicKey, old)
+      if (enabled) await subscribe(config.reg, config.publicKey, old, care)
       else {
         await request({ enabled: false })
         if (old) await old.unsubscribe().catch(() => {})
       }
       preference(code, enabled ? 'on' : 'off')
       hide(true)
-      set({ ...config, enabled })
-      notify(enabled ? '이 기기에서 소환 알림을 켰어요.' : '이 기기에서 소환 알림을 껐어요.')
+      preference(code + '-care', care ? 'on' : 'off')
+      set({ ...config, enabled, care })
+      notify(
+        withCare
+          ? care
+            ? '돌봄 알림을 켰어요.'
+            : '돌봄 알림을 껐어요.'
+          : enabled
+            ? '이 기기에서 소환 알림을 켰어요.'
+            : '이 기기에서 알림을 껐어요.',
+      )
     } catch {
       warn('알림을 설정하지 못했어요. 기기 권한과 인터넷 연결을 확인해 주세요.')
       notify('알림 설정에서 다시 시도해 주세요.')
@@ -128,7 +141,16 @@ export function useNotifications(code, notify) {
       : Notification.permission === 'denied'
         ? permissionHelp
         : message
-  return { busy, enabled: !!config?.enabled, ready: !!config, hidden, help, toggle, dismiss }
+  return {
+    busy,
+    care: !!config?.care,
+    enabled: !!config?.enabled,
+    ready: !!config,
+    hidden,
+    help,
+    toggle,
+    dismiss,
+  }
 }
 
 export function QuickAlerts({ push, open }) {
@@ -158,7 +180,7 @@ export function Alerts({ me, push, open }) {
         supportsPush && (
           <button
             className="secondary"
-            onClick={push.toggle}
+            onClick={() => push.toggle()}
             disabled={push.busy || (!push.ready && !push.help)}
           >
             <BellRing size={18} />
@@ -169,7 +191,9 @@ export function Alerts({ me, push, open }) {
                   ? '다시 시도'
                   : '알림 설정 확인 중…'
                 : push.enabled
-                  ? '소환 알림 끄기'
+                  ? push.care
+                    ? '기기 알림 모두 끄기'
+                    : '소환 알림 끄기'
                   : '소환 알림 켜기'}
           </button>
         )
@@ -180,6 +204,21 @@ export function Alerts({ me, push, open }) {
             ? '앱이 닫혀 있어도 이 기기에서 소환 알림을 받아요.'
             : '짝꿍이 소환할 때 이 기기로 알림을 받아 보세요.')}
       </p>
+      {push.ready && (
+        <>
+          <button className="secondary" disabled={push.busy} onClick={() => push.toggle(true)}>
+            {push.care
+              ? '돌봄 알림 끄기'
+              : push.enabled
+                ? '돌봄 알림 켜기'
+                : '소환 · 돌봄 알림 함께 켜기'}
+          </button>
+          <p>
+            짝꿍 돌멩이의 배고픔이나 더러움이 66% 이상이면 오전 8시부터 밤 10시 전까지 하루 한 번
+            알려줘요. 한국 시간 기준이에요.
+          </p>
+        </>
+      )}
       {me.notices.length ? (
         me.notices.map((n) => (
           <p className="row" key={n}>

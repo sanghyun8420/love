@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import {
   ChevronRight,
   Pencil,
+  MapPin,
   Plus,
   Mail,
   MailCheck,
@@ -10,8 +11,10 @@ import {
   Search,
   Heart,
 } from 'lucide-react'
+import { LocationField, Meters } from './Presence'
+import { Dish } from './Dishes'
 import { Stone, Love, Book, Smile, Jewel, stones } from './Art'
-import { activities, activityLimit, moods, foods, rewardRules, displayDate } from './model'
+import { activities, activityLimit, moods, rewardRules, displayDate } from './model'
 
 export const symbols = {
   '보고 싶어': '💌',
@@ -33,8 +36,21 @@ export const symbols = {
   사과: '🍎',
   도넛: '🍩',
   피자: '🍕',
+  엽떡: '🌶️',
+  불고기: '🥩',
+  비빔밥: '🥗',
+  돈까스: '🍛',
+  김밥: '🍙',
+  라면: '🍜',
+  초밥: '🍣',
+  치킨: '🍗',
+  햄버거: '🍔',
+  만두: '🥟',
+  김치찌개: '🍲',
+  아이스크림: '🍦',
 }
 export function SymbolIcon({ value }) {
+  if (['엽떡', '불고기', '비빔밥', '돈까스'].includes(value)) return <Dish name={value} />
   if (value === '공부 중') return <Book />
   if (value === '기분 좋아') return <Smile />
   return <span aria-hidden="true">{Object.hasOwn(symbols, value) ? symbols[value] : '💬'}</span>
@@ -99,14 +115,24 @@ export function Home({ me, other, db, open, action, go }) {
               <button
                 className={
                   'bubble ' +
+                  (person.message || person.place ? ' presence ' : '') +
                   (person.activity && !activities.includes(status) ? 'custom-bubble' : '')
                 }
                 title={status}
                 onClick={() => open(i ? 'care1' : 'status')}
               >
-                {person.activity && <SymbolIcon value={status} />}
-                <span className="activity-text">{status}</span>
-                {!i && <Pencil size={14} />}
+                <span className="active-line">
+                  {person.activity && <SymbolIcon value={status} />}
+                  <span className="activity-text">{status}</span>
+                  {!i && <Pencil size={14} />}
+                </span>
+                {person.message && <small className="say">{person.message}</small>}
+                {person.place && (
+                  <small className="where">
+                    <MapPin size={12} />
+                    <span>{person.place}</span>
+                  </small>
+                )}
               </button>
               <button
                 className="body"
@@ -129,8 +155,11 @@ export function Home({ me, other, db, open, action, go }) {
                   </div>
                 )}
                 <div className="name">
-                  {person.pet}
-                  {!i && <small>나</small>}
+                  <span>
+                    {person.pet}
+                    {!i && <small>나</small>}
+                  </span>
+                  {other && <Meters person={person} />}
                 </div>
               </button>
             </div>
@@ -143,6 +172,8 @@ export function Home({ me, other, db, open, action, go }) {
 
 export function Status({ me, change, close, saving, notify }) {
   const initial = me.activity && !activities.includes(me.activity) ? me.activity : ''
+  const [message, write] = useState(me.message)
+  const [place, setPlace] = useState(me.place)
   const [custom, setCustom] = useState(!!initial)
   const [text, setText] = useState(initial)
   function chooseActivity(value) {
@@ -152,10 +183,12 @@ export function Status({ me, change, close, saving, notify }) {
   async function finish(e) {
     e.preventDefault()
     if (saving) return
-    if (custom) {
-      if (!text.trim()) return notify('지금 하는 일을 적어 주세요.')
-      if (text.trim() !== me.activity && !(await change({ activity: text.trim() }))) return
-    }
+    if (custom && !text.trim()) return notify('지금 하는 일을 적어 주세요.')
+    const patch = {}
+    if (custom && text.trim() !== me.activity) patch.activity = text.trim()
+    if (place.trim() !== me.place) patch.place = place.trim()
+    if (message.trim() !== me.message) patch.message = message.trim()
+    if (Object.keys(patch).length && !(await change(patch))) return
     close()
   }
   return (
@@ -177,6 +210,16 @@ export function Status({ me, change, close, saving, notify }) {
           </button>
         ))}
       </div>
+      <label>
+        상태 메시지
+        <input
+          name="message"
+          maxLength={40}
+          placeholder="예) 시험 끝나면 전화하자!"
+          value={message}
+          onChange={(e) => write(e.target.value)}
+        />
+      </label>
       <h3>
         지금 하는 일
         <button className="text" type="button" onClick={() => chooseActivity('')}>
@@ -222,6 +265,7 @@ export function Status({ me, change, close, saving, notify }) {
           />
         </label>
       )}
+      <LocationField value={place} set={setPlace} notify={notify} />
       <button className="primary" disabled={!!saving || (custom && !text.trim())}>
         완료
       </button>
@@ -251,17 +295,29 @@ export function Care({ me, person, side, open, play, send, notify }) {
           </span>
         ))}
       </div>
-      <div className="grid">
-        <button className="tile" onClick={() => play('pat')}>
+      {person.message && <p className="center">{person.message}</p>}
+      {person.place && (
+        <p className="center">
+          <MapPin size={15} /> {person.place}
+        </p>
+      )}
+      {side ? (
+        <div className="grid">
+          <button className="tile" onClick={() => play('pat')}>
+            <span aria-hidden="true">🫳🏻</span>쓰다듬기
+          </button>
+          <button className="tile" onClick={() => open('bath1')}>
+            <span aria-hidden="true">🫧</span>샤워
+          </button>
+          <button className="tile" onClick={() => open('feed1')}>
+            <span aria-hidden="true">🍚</span>밥 먹이기
+          </button>
+        </div>
+      ) : (
+        <button className="secondary" onClick={() => play('pat')}>
           <span aria-hidden="true">🫳🏻</span>쓰다듬기
         </button>
-        <button className="tile" onClick={() => open('bath' + side)}>
-          <span aria-hidden="true">🫧</span>샤워
-        </button>
-        <button className="tile" onClick={() => open('feed' + side)}>
-          <span aria-hidden="true">🍚</span>밥 먹이기
-        </button>
-      </div>
+      )}
       {!side ? (
         <>
           <button className="primary" onClick={() => open('status')}>
@@ -296,43 +352,6 @@ export function Care({ me, person, side, open, play, send, notify }) {
   )
 }
 
-export function Bath({ person, side, play }) {
-  return (
-    <>
-      <h2>욕실</h2>
-      <div className="bath">
-        <span>🚿</span>
-        <Stone {...person} side={side} />
-        <span aria-hidden="true">🫧</span>
-        <span aria-hidden="true">🫧</span>
-      </div>
-      <button className="primary" onClick={() => play('wash')}>
-        깨끗하게 씻기기
-      </button>
-    </>
-  )
-}
-
-export function Fridge({ me, person, play, go }) {
-  return (
-    <>
-      <h2>냉장고</h2>
-      <p>{person.pet}에게 줄 간식을 골라 보세요.</p>
-      <div className="grid">
-        {foods.map((f, i) => (
-          <button className="tile" key={f} disabled={!me.foods[i]} onClick={() => play(f)}>
-            <SymbolIcon value={f} />
-            {f} · {me.foods[i]}개
-          </button>
-        ))}
-      </div>
-      <button className="primary" onClick={() => go(2)}>
-        상점에서 채우기
-      </button>
-    </>
-  )
-}
-
 export function StoneInfo({ person, side, open }) {
   return (
     <>
@@ -346,6 +365,8 @@ export function StoneInfo({ person, side, open }) {
           ['돌멩이', person.pet],
           ['기분', person.mood],
           ['활동', person.activity],
+          ['상태 메시지', person.message],
+          ['공유 지역', person.place],
           ['생일', person.birth && displayDate(person.birth)],
           ['성별', person.gender],
           ['학교', person.school],

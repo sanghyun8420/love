@@ -1,4 +1,4 @@
-import { vapidHeaders } from '@block65/webcrypto-web-push'
+import { vapidHeaders, buildPushPayload } from '@block65/webcrypto-web-push'
 import { check, json } from './common.js'
 import { limit } from './auth.js'
 
@@ -53,42 +53,67 @@ export async function pushSettings(db, session, input) {
   check(account, '로그인이 필요해요.', 401)
   if (!input) {
     const { publicKey } = await keys(db)
-    const enabled = !!(await db
-      .prepare('SELECT 1 FROM love_devices WHERE session=?')
+    const device = await db
+      .prepare('SELECT care FROM love_devices WHERE session=?')
       .bind(session)
-      .first())
-    return json({ publicKey, enabled })
+      .first()
+    return json({ publicKey, enabled: !!device, care: !!device?.care })
   }
   await limit(db, 'push', account.account, 20)
   if (input.enabled === false) {
     await db.prepare('DELETE FROM love_devices WHERE session=?').bind(session).run()
   } else {
     check(provider(input.endpoint), '이 브라우저는 소환 알림을 지원하지 않아요.')
+    let care = null
+    if (input.care) {
+      const { p256dh, auth } = input.care
+      check(
+        typeof p256dh === 'string' &&
+          typeof auth === 'string' &&
+          /^[\w-]{87}$/.test(p256dh) &&
+          /^[\w-]{22}$/.test(auth),
+        '기기 알림을 다시 켜 주세요.',
+      )
+      care = JSON.stringify({ p256dh, auth })
+    }
     await db
-      .prepare('INSERT OR REPLACE INTO love_devices(session,endpoint) VALUES (?,?)')
-      .bind(session, input.endpoint)
+      .prepare('INSERT OR REPLACE INTO love_devices(session,endpoint,care) VALUES (?,?,?)')
+      .bind(session, input.endpoint, care)
       .run()
   }
   return json({ enabled: input.enabled !== false })
 }
 
-export async function pushSummon(db, code, subject) {
+export const pushCare = (db, code, subject) => pushSummon(db, code, subject, true)
+export async function pushSummon(db, code, subject, careOnly = false) {
   const { results } = await db
     .prepare(
-      'SELECT d.endpoint,d.session FROM love_devices d JOIN love_sessions s ON d.session=s.digest WHERE s.account=? AND s.expires>? ORDER BY s.expires DESC LIMIT 5',
+      'SELECT d.endpoint,d.session,d.care FROM love_devices d JOIN love_sessions s ON d.session=s.digest WHERE s.account=? AND s.expires>? ORDER BY s.expires DESC LIMIT 5',
     )
     .bind(code, Date.now())
     .all()
   if (!results.length) return
   const vapid = { ...(await keys(db)), subject }
   await Promise.allSettled(
-    results.map(async ({ endpoint, session }) => {
+    results.map(async ({ endpoint, session, care }) => {
       if (!provider(endpoint)) return
-      // A signal with no payload. The device displays a fixed, non-personal message.
-      const { headers } = await vapidHeaders({ endpoint }, vapid)
+      if (careOnly && !care) return
+      const payload = careOnly
+        ? await buildPushPayload(
+            { data: 'care', options: { ttl: 1800 } },
+            { endpoint, keys: JSON.parse(care) },
+            vapid,
+          )
+        : {
+            method: 'POST',
+            headers: {
+              ...(await vapidHeaders({ endpoint }, vapid)).headers,
+              TTL: '300',
+              Urgency: 'high',
+            },
+          }
       const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { ...headers, TTL: '300', Urgency: 'high' },
+        ...payload,
         redirect: 'error',
         signal: AbortSignal.timeout(8000),
       })

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import {
   Heart,
   CalendarDays,
+  Gamepad2,
   Store,
   MessageCircleQuestionMark,
   Settings as Gear,
@@ -11,12 +12,15 @@ import {
   X,
 } from 'lucide-react'
 import { Jewel, Love } from './Art'
-import { Home, Status, Care, Bath, Fridge, Gems, StoneInfo, StoneColor } from './Home'
+import { Home, Status, Care, Gems, StoneInfo, StoneColor } from './Home'
 import { Calendar, EventForm } from './Calendar'
 import { Alerts, QuickAlerts, useNotifications } from './Alerts'
 import { previousView, useUpdates } from './updates'
 import { DailyForm } from './Daily'
-import { Shop, Questions, QuestionForm } from './Tabs'
+import { Shop } from './Tabs'
+import { Questions, QuestionForm } from './Questions'
+import { CareRoom } from './Rooms'
+import { Games } from './Games'
 import { Install, InstallOffer } from './Install'
 import { Settings, Pair, Profile, DateField } from './Account'
 import { delta, themes } from './model'
@@ -24,6 +28,10 @@ import '@fontsource/jua'
 import '@fontsource-variable/nunito'
 import 'pretendard/dist/web/variable/pretendardvariable.css'
 import './style.css'
+import './garden.css'
+import './rooms.css'
+import './questions.css'
+import './presence.css'
 
 import { Auth, Welcome } from './Entry'
 import { useCouple } from './sync'
@@ -32,6 +40,7 @@ const tabs = [
   [CalendarDays, '달력'],
   [Store, '상점'],
   [MessageCircleQuestionMark, '문제'],
+  [Gamepad2, '게임'],
 ]
 
 function Sheet({ close, children, toast }) {
@@ -86,7 +95,11 @@ function App() {
     timer.current = setTimeout(() => setToast(''), 2200)
   }
   const push = useNotifications(db?.current, notify)
-  useUpdates({ busy: !!saving || push.busy, tab, dailyMode })
+  useUpdates({
+    busy: !!saving || push.busy || page === 'bath1' || page === 'feed1',
+    tab,
+    dailyMode,
+  })
   const lastSummon = useRef()
   useEffect(() => {
     if (!db?.current) return
@@ -128,7 +141,7 @@ function App() {
     return send({ type: 'edit', patch })
   }
   function open(next, details) {
-    if (next === 'schedule') setDraft(details)
+    if (['schedule', 'question', 'poll'].includes(next)) setDraft(details ?? null)
     if (next === 'alerts') change({ unread: false })
     setPage(next)
   }
@@ -178,11 +191,11 @@ function App() {
   }
   if (welcome && !other)
     return <Welcome {...shared} toast={toast} close={() => setWelcome(false)} />
+  if (other && (page === 'feed1' || page === 'bath1'))
+    return <CareRoom {...shared} bath={page === 'bath1'} toast={toast} />
   function modal() {
     if (page.startsWith('info')) return <StoneInfo {...shared} />
     if (page.startsWith('care')) return <Care {...shared} />
-    if (page.startsWith('feed')) return <Fridge {...shared} />
-    if (page.startsWith('bath')) return <Bath {...shared} />
     switch (page) {
       case 'schedule':
         return <EventForm {...shared} />
@@ -194,6 +207,8 @@ function App() {
         return <DailyForm {...shared} />
       case 'status':
         return <Status {...shared} />
+      case 'poll':
+        return <QuestionForm {...shared} poll />
       case 'question':
         return <QuestionForm {...shared} />
       case 'settings':
@@ -279,6 +294,8 @@ function App() {
               <Calendar {...shared} />
             ) : tab === 2 ? (
               <Shop {...shared} />
+            ) : tab === 4 ? (
+              <Games {...shared} />
             ) : (
               <Questions {...shared} />
             )}

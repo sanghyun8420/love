@@ -1,0 +1,133 @@
+.quiz-date,
+.poll > small {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.quiz-date {
+  display: block;
+  margin-bottom: 10px;
+}
+.quiz-pick p {
+  margin: 12px 0;
+}
+.answer-list {
+  display: grid;
+  gap: 8px;
+}
+.answer-list.ox {
+  grid-template-columns: 1fr 1fr;
+}
+.answer-list button,
+.answer-list > div,
+.option-field button,
+.poll > button {
+  background: #f1f6fc;
+  min-height: 44px;
+  border-radius: 14px;
+  padding: 10px 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-start;
+  text-align: left;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+  border: 1.5px solid transparent;
+}
+.answer-list.ox button {
+  justify-content: center;
+  font-size: 28px;
+  font-weight: 1000;
+}
+.answer-list button i {
+  font-style: normal;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: white;
+  font-size: 14px;
+}
+.answer-list [aria-pressed='true'],
+.option-field [aria-pressed='true'],
+.poll button[aria-pressed='true'] {
+  background: #fff2f6;
+  color: #d34566;
+  border-color: #ff9bb0;
+}
+.answer-list > div.picked {
+  color: #278866;
+  background: #ecf9f2;
+}
+.option-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+}
+.option-field input {
+  margin: 0;
+}
+.option-field button {
+  min-width: 36px;
+  padding: 4px;
+  justify-content: center;
+}
+.composer .switch {
+  background: var(--soft);
+}
+.composer .active {
+  box-shadow: 0 2px 8px #cc81971a;
+}
+.composer textarea {
+  min-height: 76px;
+}
+.poll-empty {
+  text-align: center;
+}
+.poll-empty svg {
+  margin: 10px auto;
+  color: var(--pink);
+}
+.poll-empty h3 {
+  justify-content: center;
+}
+.poll > button {
+  margin-top: 9px;
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  justify-content: space-between;
+}
+.poll > button i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #dceaff;
+  transition: width 0.25s;
+}
+.poll > button[aria-pressed='true'] i {
+  background: #ffdae3;
+}
+.poll > button span,
+.poll > button b {
+  position: relative;
+}
+.poll > button b {
+  flex: none;
+  font-size: 14px;
+}
+.poll > button small {
+  display: block;
+  font-size: 12px;
+}
+.poll h3 {
+  margin: 12px 0 18px;
+  overflow-wrap: anywhere;
+}
+.quiz-answers strong,
+.quiz-pending strong {
+  white-space: pre-wrap;
+}

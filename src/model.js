@@ -17,6 +17,8 @@ export const makeUser = (name, code) => ({
   accessory: '새싹',
   mood: '기분 좋아',
   activity: '',
+  message: '',
+  place: '',
   start: today(),
   birth: '',
   school: '',
@@ -24,12 +26,31 @@ export const makeUser = (name, code) => ({
   home: '',
   theme: '초록 들판',
   gems: 0,
-  foods: [2, 2, 2, 1, 1, 1],
+  foods: inventory([2, 2, 2, 1, 1, 1]),
   questions: [],
   notices: [],
   unread: false,
 })
-export const foods = ['딸기', '주먹밥', '푸딩', '사과', '도넛', '피자']
+export const foods = [
+  '딸기',
+  '주먹밥',
+  '푸딩',
+  '사과',
+  '도넛',
+  '피자',
+  '엽떡',
+  '불고기',
+  '비빔밥',
+  '돈까스',
+  '김밥',
+  '라면',
+  '초밥',
+  '치킨',
+  '햄버거',
+  '만두',
+  '김치찌개',
+  '아이스크림',
+]
 export const hats = ['새싹', '꽃핀', '베레모', '왕관', '목도리', '없음']
 export const themes = ['초록 들판', '노을 들판', '포근한 방']
 export const moods = ['기분 좋아', '보고 싶어', '설레', '피곤해', '속상해', '화났어']
@@ -55,8 +76,10 @@ export function editProfile(db, patch) {
     if (patch.start) partner.start = patch.start
     if (patch.theme) partner.theme = patch.theme
     const event = patch.questions
-      ? '새 문제를 만들었어요.'
-      : 'mood' in patch || 'activity' in patch
+      ? patch.questions.length === me.questions.length
+        ? '문제를 수정했어요.'
+        : '새 문제를 만들었어요.'
+      : 'mood' in patch || 'activity' in patch || 'message' in patch
         ? '상태를 바꿨어요.'
         : null
     if (event) {
@@ -69,7 +92,7 @@ export function editProfile(db, patch) {
   return { ...db, users }
 }
 
-export const prices = [1, 2, 3, 1, 2, 4]
+export const prices = [1, 2, 3, 1, 2, 4, 4, 5, 4, 5, 2, 3, 5, 4, 4, 2, 4, 2]
 export const stoneColors = ['구름', '크림', '딸기', '민트', '포도', '레몬', '모카', '하늘']
 export const rewardRules = {
   pat: ['쓰다듬기', 1, 3],
@@ -95,3 +118,13 @@ export function anniversary(start, id) {
   if (kind === 'day' && (specials.includes(n) || n % 100 === 0))
     return { id, date: add(start, n - 1), title: n + '일' }
 }
+
+export function inventory(stock) {
+  return foods.map((_, i) => stock[i] ?? 0)
+}
+export function needs(person, now = Date.now()) {
+  const decay = (time, hours) =>
+    Math.min(100, Math.max(0, Math.floor((100 * (now - (time ?? now))) / (3600000 * hours))))
+  return { hunger: decay(person.fedAt, 12), dirt: decay(person.washedAt, 36) }
+}
+export const needsCare = (p) => p.hunger >= 66 || p.dirt >= 66

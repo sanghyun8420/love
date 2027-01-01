@@ -10,7 +10,7 @@ export function previousView() {
     sessionStorage.removeItem(restoreKey)
     if (saved) {
       const view = JSON.parse(saved)
-      if (view.release === version && [0, 1, 2, 3].includes(view.tab)) return view
+      if (view.release === version && [0, 1, 2, 3, 4].includes(view.tab)) return view
     }
   } catch {
     /* The app can still update when session storage is unavailable. */
@@ -19,7 +19,7 @@ export function previousView() {
 }
 
 function editing() {
-  if (document.querySelector('dialog[open], .signup-progress')) return true
+  if (document.querySelector('dialog[open], .signup-progress,[data-editing=true]')) return true
   if (document.activeElement?.matches('input,textarea,select,[contenteditable]')) return true
   return Array.from(document.querySelectorAll('textarea,input')).some((field) => !!field.value)
 }

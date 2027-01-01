@@ -1,9 +1,14 @@
+import { orchard, turn } from '../src/melon/round.js'
+import { buildQuestion, solveQuestion, pollAction } from './questions.js'
+import { fresh, place } from '../src/puzzle.js'
+import { initializePets, remind, deliver } from './care.js'
 import { dailyView, dailyAction } from './daily.js'
 import { updateCalendar } from './calendar.js'
 import { pushSummon } from './push.js'
 import {
   editProfile,
   foods,
+  inventory,
   moods,
   activityLimit,
   themes,
@@ -25,15 +30,28 @@ function roomResponse(current, version, data, now, earned = 0) {
   const users = {}
   for (const [code, user] of Object.entries(data.users)) {
     const questions = user.questions.map((question, index) => {
-      const { title, time, answer, submission } = question
-      const brief = { id: questionId(user, question, index), title, time }
+      const { title, time, answer, submission, kind, options, revision, correctIds, alternatives } =
+        question
+      const brief = { id: questionId(user, question, index), title, time, kind, options, revision }
       if (code !== current && !submission) return brief
-      return { ...brief, answer, submission }
+      return { ...brief, answer, submission, correctIds, alternatives }
     })
-    users[code] = { gems: 0, ...user, questions }
+    const game = user.game || fresh()
+    const melon = user.melon || orchard()
+    users[code] = {
+      gems: 0,
+      message: '',
+      place: '',
+      ...user,
+      melon: code === current ? melon : { score: melon.score, best: melon.best },
+      questions,
+      foods: inventory(user.foods),
+      game: code === current ? game : { score: game.score, best: game.best },
+    }
   }
   return json({
     current,
+    polls: data.polls ?? [],
     version,
     users,
     event: data.event,
@@ -42,10 +60,6 @@ function roomResponse(current, version, data, now, earned = 0) {
     calendar: data.calendar ?? [],
     daily: dailyView(data.daily, users[current], now),
   })
-}
-
-function comparable(text) {
-  return text.normalize('NFC').replace(/\s+/gu, '').toLowerCase()
 }
 
 function notice(person, message) {
@@ -89,6 +103,10 @@ function apply(data, current, command, now) {
         const activity = v === '' ? '' : label(v, activityLimit)
         check(!/[\u0000-\u001f\u007f\u2028\u2029]/u.test(activity), '활동은 한 줄로 입력해 주세요.')
         patch.activity = activity
+      } else if (k === 'message' || k === 'place') {
+        const value = label(v, k === 'message' ? 40 : 20, true)
+        check(!/[\r\n]/.test(value))
+        patch[k] = value
       } else if (k === 'start' || k === 'birth') patch[k] = k === 'birth' && v === '' ? '' : day(v)
       else if (k === 'school' || k === 'home') patch[k] = label(v, 80, true)
       else if (k === 'pet' || k === 'name') patch[k] = label(v, k === 'name' ? 8 : 6)
@@ -96,28 +114,38 @@ function apply(data, current, command, now) {
     }
   } else if (command.type === 'question') {
     reward = 'question'
-    patch.questions = [
-      ...me.questions,
-      {
-        id: crypto.randomUUID(),
-        title: label(command.title, 180),
-        answer: label(command.answer, 100),
-        time: Date.now(),
-      },
-    ]
+    patch.questions = [...me.questions, buildQuestion(command)]
+  } else if (command.type === 'revise') {
+    const index = me.questions.findIndex((q) => q.id === command.id)
+    const old = me.questions[index]
+    check(old?.kind && !old.submission, '기존 추억과 답변이 있는 문제는 수정할 수 없어요.', 409)
+    check(command.revision === old.revision, '다른 곳에서 수정했어요. 다시 열어 주세요.', 409)
+    patch.questions = [...me.questions]
+    patch.questions[index] = buildQuestion(command, old)
+  } else if (command.type === 'poll' || command.type === 'vote') {
+    pollAction(data, me, command)
+    notice(
+      partner,
+      me.name + (command.type === 'poll' ? ' 님이 투표를 만들었어요.' : ' 님이 투표했어요.'),
+    )
+  } else if (command.type === 'melon') {
+    const previous = me.melon || orchard()
+    check(command.turn === previous.turn, '게임이 다른 기기에서 바뀌었어요.', 409)
+    patch.melon =
+      command.action === 'restart' ? orchard(previous) : turn(previous, command.action, command.x)
+    check(patch.melon, '이 과일을 놓을 수 없어요.')
+  } else if (command.type === 'move' || command.type === 'restart') {
+    const game = me.game || fresh()
+    check(command.turn === game.turn, '게임판이 바뀌었어요. 다시 확인해 주세요.', 409)
+    patch.game = command.type === 'restart' ? fresh(game) : place(game, command.slot, command.index)
+    check(patch.game, '여기에는 놓을 수 없어요.')
   } else if (command.type === 'submitAnswer') {
     const author = users[me.partner]
     const question = author?.questions.find(
       (q, index) => questionId(author, q, index) === command.id,
     )
     check(question, '짝꿍이 만든 문제만 풀 수 있어요.', 404)
-    check(!question.submission, '이미 답을 제출한 문제예요.', 409)
-    const text = label(command.text, 100)
-    question.submission = {
-      text,
-      correct: comparable(text) === comparable(question.answer),
-      time: Date.now(),
-    }
+    question.submission = solveQuestion(question, command)
     const message = me.name + ' 님이 문제에 답했어요.'
     notice(author, message)
     reward = 'submitAnswer'
@@ -149,17 +177,21 @@ function apply(data, current, command, now) {
     const price = prices[foods.indexOf(command.item)]
     check((me.gems ?? 0) >= price, '보석하트가 부족해요. 돌멩이를 돌봐 주세요.')
     patch.gems = me.gems - price
-    patch.foods = [...me.foods]
+    patch.foods = inventory(me.foods)
     patch.foods[foods.indexOf(command.item)]++
   } else if (command.type === 'care') {
     const { target, kind } = command
     check(target === current || (me.partner && target === me.partner))
+    if (kind !== 'pat')
+      check(partner && target === partner.code, '짝꿍 돌멩이만 씻기고 먹일 수 있어요.')
     if (foods.includes(kind)) {
+      partner.fedAt = Date.now()
       const n = foods.indexOf(kind)
       check(me.foods[n] > 0, '간식이 다 떨어졌어요.')
-      patch.foods = [...me.foods]
+      patch.foods = inventory(me.foods)
       patch.foods[n]--
     } else check(kind === 'pat' || kind === 'wash')
+    if (kind === 'wash') partner.washedAt = Date.now()
     reward = foods.includes(kind) ? 'feed' : kind
     data.event = { target, kind, key: crypto.randomUUID(), time: Date.now() }
   } else throw new Problem('지원하지 않는 요청이에요.')
@@ -193,6 +225,7 @@ async function connect(db, room, current, command) {
   other.notices.unshift(me.name + ' 님과 연결됐어요.')
   other.unread = true
   const users = { [current]: me, [code]: other }
+  initializePets(users)
   const now = today()
   const data = { users, daily: { start: now, answers: {}, custom: [] } }
   const version = Math.max(target.version, room.version) + 1
@@ -235,7 +268,10 @@ export async function api(request, db, session, command, ctx) {
     // Set a shared first quiz day for couples who linked before the feature shipped.
     const initDaily = room.partner && !data.daily
     if (initDaily) data.daily = { start: now, answers: {}, custom: [] }
-    if (!command && !initDaily) {
+    const initCare = room.partner && Object.values(data.users).some((p) => !p.fedAt || !p.washedAt)
+    if (initCare) initializePets(data.users)
+    const due = room.partner && !command ? remind(data) : []
+    if (!command && !initDaily && !initCare && !due.length) {
       if (
         url.searchParams.get('v') === String(version) &&
         (!url.searchParams.has('day') || url.searchParams.get('day') === now) &&
@@ -257,6 +293,11 @@ export async function api(request, db, session, command, ctx) {
       .bind(serialize(data), room.owner, version)
       .run()
     if (result.meta.changes === 1) {
+      if (due.length) {
+        const task = deliver(db, due, url.origin)
+        if (ctx?.waitUntil) ctx.waitUntil(task)
+        else await task
+      }
       if (command?.type === 'summon') {
         const task = pushSummon(db, data.users[current].partner, url.origin).catch(() => {})
         if (ctx?.waitUntil) ctx.waitUntil(task)
