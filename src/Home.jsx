@@ -10,9 +10,11 @@ import {
   Palette,
   Search,
   Heart,
+  Footprints,
 } from 'lucide-react'
 import { LocationField, Meters } from './Presence'
 import { placeLabel, roadName } from './road'
+import { House } from './House'
 import { Dish } from './Dishes'
 import { Stone, Love, Book, Smile, Jewel, stones } from './Art'
 import { activities, activityLimit, moods, rewardRules, displayDate } from './model'
@@ -95,6 +97,7 @@ export function Home({ me, other, db, open, action, go }) {
           </button>
         )}
       </div>
+      <House placed={db.house.placed} />
       <div className="pets">
         {other && (
           <div className="floating">
@@ -142,7 +145,7 @@ export function Home({ me, other, db, open, action, go }) {
               >
                 <div className="shadow" />
                 <div className={effect ? 'bounce' : ''}>
-                  <Stone {...person} side={i} happy={!!effect} />
+                  <Stone {...person} showNeeds side={i} happy={!!effect} />
                 </div>
                 {effect && (
                   <div className={'effect ' + effect.kind} key={effect.key}>
@@ -280,7 +283,7 @@ export function Status({ me, change, close, saving, notify }) {
   )
 }
 
-export function Care({ me, person, side, open, play, send, notify }) {
+export function Care({ me, person, side, open, send, notify }) {
   const [sent, setSent] = useState(0)
   async function summon() {
     if (await send({ type: 'summon' })) {
@@ -291,7 +294,7 @@ export function Care({ me, person, side, open, play, send, notify }) {
   return (
     <>
       <div className="mini">
-        <Stone {...person} side={side} />
+        <Stone {...person} showNeeds side={side} />
       </div>
       <h2 className="center">{person.pet}</h2>
       <div className="summary expressions">
@@ -310,7 +313,7 @@ export function Care({ me, person, side, open, play, send, notify }) {
       )}
       {side ? (
         <div className="grid">
-          <button className="tile" onClick={() => play('pat')}>
+          <button className="tile" onClick={() => open('pat' + side)}>
             <span aria-hidden="true">🫳🏻</span>쓰다듬기
           </button>
           <button className="tile" onClick={() => open('bath1')}>
@@ -321,9 +324,15 @@ export function Care({ me, person, side, open, play, send, notify }) {
           </button>
         </div>
       ) : (
-        <button className="secondary" onClick={() => play('pat')}>
-          <span aria-hidden="true">🫳🏻</span>쓰다듬기
-        </button>
+        <div className="care-pair">
+          <button className="tile" onClick={() => open('pat' + side)}>
+            <span aria-hidden="true">🫳🏻</span>쓰다듬기
+          </button>
+          <button className="tile" onClick={() => open('workout')}>
+            <Footprints />
+            운동하기
+          </button>
+        </div>
       )}
       {!side ? (
         <>
@@ -363,7 +372,7 @@ export function StoneInfo({ person, side, open }) {
   return (
     <>
       <div className="mini">
-        <Stone {...person} side={side} />
+        <Stone {...person} showNeeds side={side} />
       </div>
       <h2 className="center">{person.name}의 정보</h2>
       <p className="center">직접 입력해 서로 공유한 정보예요.</p>

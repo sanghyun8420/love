@@ -808,3 +808,82 @@ test('지정된 한 계정만 하루 질문을 추가하고 두 사람 모두 �
   const both = await call('couple', { ...answer, text: '부산' }, b.cookie)
   assert.equal(both.daily.entries[0].theirs, '서울')
 })
+
+test('가구는 함께 구매하고 옷은 개인이 보관한다. 동시에 사도 한 번만 차감한다', async () => {
+  const { call, register, sql } = local()
+  const a = await register('house11'),
+    b = await register('house22')
+  const sofa = { type: 'furnish', mode: 'buy', item: '민트 소파' }
+  await call('couple', { ...sofa, price: 0 }, a.cookie, 400)
+  await call('couple', { ...sofa, mode: 'equip' }, a.cookie, 400)
+  await call('couple', { type: 'edit', patch: { wardrobe: ['토끼 귀'] } }, a.cookie, 400)
+  await call('couple', { type: 'edit', patch: { accessory: '토끼 귀' } }, a.cookie, 400)
+  sql.exec("UPDATE love_rooms SET data=json_set(data,'$.users.' || owner || '.gems',25)")
+  await call('couple', sofa, a.cookie)
+  await call('couple', { ...sofa, item: '와이드 TV' }, b.cookie)
+  const pair = await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  assert.equal(pair.house.placed.sofa, sofa.item)
+  assert.equal(pair.house.placed.tv, '와이드 TV')
+  assert.deepEqual(pair.house.owned.sort(), [sofa.item, '와이드 TV'].sort())
+  const wear = { type: 'dress', mode: 'buy', item: '토끼 귀' }
+  const dressed = await call('couple', wear, a.cookie)
+  assert.equal(dressed.users[a.code].gems, 18)
+  assert.equal(dressed.users[a.code].accessory, wear.item)
+  await call('couple', { ...wear, mode: 'equip' }, b.cookie, 400)
+  await call('couple', wear, a.cookie, 409)
+  await call('couple', { ...wear, item: '나비넥타이' }, a.cookie)
+  const consoleTable = { ...sofa, item: '게임 콘솔' }
+  const attempts = await Promise.allSettled(
+    [a, b].map((u) => call('couple', consoleTable, u.cookie)),
+  )
+  assert.equal(attempts.filter((r) => r.status === 'fulfilled').length, 1)
+  const state = await call('couple', null, b.cookie)
+  const u = state.users[a.code],
+    v = state.users[b.code]
+  assert.equal(u.accessory, wear.item)
+  assert.equal(u.outfit, '나비넥타이')
+  assert.equal(u.gems + v.gems, 32)
+  assert.equal(state.house.placed.console, '게임 콘솔')
+  const removed = await call('couple', { ...consoleTable, mode: 'remove' }, b.cookie)
+  assert.equal(removed.house.placed.console, undefined)
+  assert.ok(removed.house.owned.includes(consoleTable.item))
+  const restored = await call('couple', { ...consoleTable, mode: 'equip' }, a.cookie)
+  assert.deepEqual(restored.house, state.house)
+  assert.equal(restored.users[a.code].gems, u.gems)
+  assert.equal(restored.users[b.code].gems, v.gems)
+  await call('couple', { ...sofa, item: '없는 가구' }, a.cookie, 400)
+})
+
+test('내 돌만 운동하고 다섯 차례 균형을 맞춰야 한 단계 줄어든다. 같은 기록은 재사용하지 못한다', async (t) => {
+  let time = Date.parse('2027-01-10T15:00:00Z')
+  t.mock.method(Date, 'now', () => time)
+  const { call, register } = local()
+  const a = await register('running1'),
+    b = await register('running2')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  for (let i = 0; i < 2; i++)
+    await call('couple', { type: 'care', target: a.code, kind: '딸기' }, b.cookie)
+  const start = { type: 'startRun' }
+  await call('couple', { ...start, target: b.code }, a.cookie, 400)
+  const me = (await call('couple', start, a.cookie)).users[a.code]
+  assert.equal(me.plump, 2)
+  assert.equal((await call('couple', null, b.cookie)).users[a.code].workout, undefined)
+  const holds = [26, 74, 32, 70, 24].map((x, i) => [800 * (i + 1), x])
+  const finish = { type: 'finishRun', id: me.workout.id, holds }
+  await call('couple', finish, a.cookie, 400)
+  time += 4300
+  await call('couple', finish, b.cookie, 409)
+  await call('couple', { ...finish, holds: holds.slice(0, 4) }, a.cookie, 400)
+  await call('couple', { ...finish, holds: holds.map(([t]) => [t, 50]) }, a.cookie, 400)
+  const result = await call('couple', finish, a.cookie)
+  assert.equal(result.users[a.code].plump, 1)
+  assert.equal(result.users[a.code].fedAt, me.fedAt)
+  assert.equal(result.users[a.code].washedAt, me.washedAt)
+  assert.equal(result.users[b.code].plump, undefined)
+  await call('couple', finish, a.cookie, 409)
+  const practice = (await call('couple', start, b.cookie)).users[b.code]
+  time += 4300
+  const done = await call('couple', { ...finish, id: practice.workout.id }, b.cookie)
+  assert.equal(plumpLevel(done.users[b.code]), 0)
+  assert.equal(done.users[a.code].plump, 1)
+})

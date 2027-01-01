@@ -3,12 +3,16 @@ import { Eye, EyeOff, UserRound } from 'lucide-react'
 import { Stone, Love } from './Art'
 import { startLogin } from './Install'
 import { DateField, Invitation } from './Account'
+import { House } from './House'
+import { homeState } from './catalog'
 import { today } from './model'
 
 function EntryCard({ title, children, compact = false }) {
   return (
     <main className="app onboarding">
-      <div className="field landscape" />
+      <div className="entry-house">
+        <House placed={homeState().placed} />
+      </div>
       <section className={'card intro ' + (compact ? 'compact-intro' : '')}>
         <div className="entry-art" aria-hidden="true">
           <Stone accessory="새싹" />

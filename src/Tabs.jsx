@@ -1,82 +1,184 @@
 import React, { useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Shirt, Sofa, Utensils, Package, ChevronRight } from 'lucide-react'
 import { Stone, Jewel } from './Art'
 import { SymbolIcon } from './Home'
-import { prices, foods, hats, themes } from './model'
+import { prices, foods } from './model'
+import { clothes, furnishings, isOwned } from './catalog'
+import { Furniture, House } from './House'
 
-const groups = ['먹거리', '옷 · 소품', '집 꾸미기']
-export function Shop({ me, change, notify, send, open, saving }) {
+const groups = [
+  ['음식', Utensils],
+  ['옷', Shirt],
+  ['가구', Sofa],
+]
+function Price({ value }) {
+  return (
+    <b className="price">
+      <Jewel />
+      {value}
+    </b>
+  )
+}
+export function Shop({ db, me, notify, send, open, saving }) {
   const [category, set] = useState(0)
-  async function choose(item, i) {
-    if (!category) {
-      if (me.gems < prices[i]) return open('gems')
-      if (!(await send({ type: 'stock', item }))) return
-      notify(item + ' 1개를 냉장고에 넣었어요.')
-    } else {
-      if (!(await change({ [category === 1 ? 'accessory' : 'theme']: item }))) return
-      notify('하트 탭에 적용했어요.')
-    }
+  const [mine, filter] = useState(false)
+  const shared = category === 2
+  const stock = shared ? furnishings : clothes
+  const owned = shared ? db.house.owned : (me.wardrobe ?? [])
+  async function buyFood(item, i) {
+    if (me.gems < prices[i])
+      return notify('보석하트가 ' + (prices[i] - me.gems) + '개 더 필요해요.')
+    if (await send({ type: 'stock', item })) notify(item + ' 1개를 냉장고에 넣었어요.')
   }
   return (
-    <>
+    <section className="storefront">
       <div className="title">
         <h1>몽돌 상점</h1>
         <button className="text" onClick={() => open('gems')}>
-          <Jewel /> 보석하트 {me.gems}개
+          <Jewel /> {me.gems}개 <ChevronRight size={15} />
         </button>
       </div>
-      <div className={'scene field t' + themes.indexOf(me.theme)}>
-        <Stone {...me} />
-      </div>
       <div className="switch">
-        {groups.map((x, i) => (
-          <button className={category === i ? 'active' : ''} key={x} onClick={() => set(i)}>
-            {x}
+        {groups.map(([title, Icon], i) => (
+          <button
+            key={title}
+            aria-pressed={category === i}
+            className={category === i ? 'active' : ''}
+            onClick={() => {
+              set(i)
+              filter(false)
+            }}
+          >
+            <Icon size={17} />
+            {title}
           </button>
         ))}
       </div>
-      <p>
-        {
-          [
-            '보석하트로 음식을 사면 냉장고에 담겨요.',
-            '원하는 소품을 눌러 바로 입혀 보세요.',
-            '두 돌멩이가 지낼 곳을 골라 보세요.',
-          ][category]
-        }
-      </p>
-      <div className="grid shop">
-        {[foods, hats, themes][category].map((item, i) => {
-          const active = me.accessory === item || me.theme === item
-          return (
-            <button
-              key={item}
-              className={'tile ' + (active ? 'chosen' : '')}
-              disabled={!!saving}
-              onClick={() => choose(item, i)}
-            >
-              {category === 0 ? (
-                <SymbolIcon value={item} />
-              ) : category === 1 ? (
-                <Stone color={me.color} accessory={item} />
-              ) : (
-                <div className={'sample field t' + i} />
-              )}
-              {item}
-              {category === 0 ? (
-                <>
-                  <b className="price">
-                    <Jewel />
-                    {prices[i]}
-                  </b>
-                  <small>보유 {me.foods[i]}개</small>
-                </>
-              ) : (
-                active && <Check size={15} />
-              )}
-            </button>
-          )
-        })}
+      {shared ? (
+        <div className="room-preview">
+          <House placed={db.house.placed} />
+        </div>
+      ) : category === 1 ? (
+        <div className="fitting">
+          <Stone {...me} />
+        </div>
+      ) : null}
+      <div className="store-note">
+        <p>
+          {
+            [
+              '음식을 누르면 보석하트로 사서 냉장고에 담아요.',
+              '모자와 옷을 하나씩 골라 입혀요.',
+              '한 번 사면 둘 다 배치할 수 있어요.',
+            ][category]
+          }
+        </p>
+        {category !== 0 && (
+          <button aria-pressed={mine} onClick={() => filter(!mine)}>
+            <Package size={15} />
+            보유만
+          </button>
+        )}
       </div>
-    </>
+      <div className="grid shop">
+        {category === 0
+          ? foods.map((item, i) => (
+              <button
+                key={item}
+                className="tile"
+                disabled={!!saving}
+                onClick={() => buyFood(item, i)}
+              >
+                <SymbolIcon value={item} />
+                {item}
+                <Price value={prices[i]} />
+                <small>보유 {me.foods[i]}개</small>
+              </button>
+            ))
+          : stock.map((record) => {
+              const [name, slot, price] = record
+              const active = (shared ? db.house.placed[slot] : (me[slot] ?? '기본 몸통')) === name
+              const have = isOwned(record, owned)
+              if (mine && !have) return null
+              return (
+                <button
+                  key={name}
+                  className={'tile' + (active ? ' chosen' : '')}
+                  onClick={() => open('preview', { shared, record })}
+                >
+                  {shared ? (
+                    <Furniture item={name} />
+                  ) : (
+                    <Stone color={me.color} {...{ [slot]: name }} />
+                  )}
+                  {name}
+                  {active && <Check size={15} />}
+                  {have ? (
+                    <small>
+                      {active ? (shared ? '배치 중' : '착용 중') : price ? '보유 중' : '기본'}
+                    </small>
+                  ) : (
+                    <Price value={price} />
+                  )}
+                </button>
+              )
+            })}
+      </div>
+    </section>
+  )
+}
+export function Preview({ db, me, send, saving, draft, close, notify }) {
+  const { shared, record } = draft
+  const [name, slot, price] = record
+  const have = isOwned(record, shared ? db.house.owned : (me.wardrobe ?? []))
+  const active = (shared ? db.house.placed[slot] : (me[slot] ?? '기본 몸통')) === name
+  const mode = have ? (active && shared ? 'remove' : 'equip') : 'buy'
+  const short = !have && me.gems < price
+  async function apply() {
+    if (await send({ type: shared ? 'furnish' : 'dress', mode, item: name })) {
+      close()
+      notify(
+        mode === 'remove'
+          ? '가구를 보관했어요.'
+          : shared
+            ? '두 사람의 집에 놓았어요.'
+            : '돌멩이에게 입혔어요.',
+      )
+    }
+  }
+  return (
+    <div className="item-preview">
+      <h2>{name}</h2>
+      {shared ? (
+        <div className="room-preview">
+          <House placed={{ ...db.house.placed, [slot]: name }} />
+        </div>
+      ) : (
+        <div className="fitting">
+          <Stone {...me} {...{ [slot]: name }} />
+        </div>
+      )}
+      <p>
+        {short
+          ? '보석하트가 ' + (price - me.gems) + '개 더 필요해요.'
+          : shared
+            ? active
+              ? '보관한 가구는 언제든 다시 꺼낼 수 있어요.'
+              : '자리를 바꾸면 원래 있던 가구는 보관돼요.'
+            : '나머지 소품은 그대로 유지돼요.'}
+      </p>
+      {active && !shared ? (
+        <button className="secondary" onClick={close}>
+          착용 중 · 닫기
+        </button>
+      ) : (
+        <button className="primary" disabled={!!saving || short} onClick={apply}>
+          {!have && <Price value={price} />}
+          {mode === 'remove'
+            ? '보관하기'
+            : (have ? '' : '구매하고 ') + (shared ? '배치하기' : '입히기')}
+        </button>
+      )}
+    </div>
   )
 }

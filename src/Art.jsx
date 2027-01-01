@@ -1,3 +1,4 @@
+import { ExtraHat, Outfit, useNeeds, Smudges, Signals } from './StoneDetails'
 import React, { useEffect, useId, useState } from 'react'
 import { maxPlump, plumpLevel, digestMs } from './model'
 
@@ -96,12 +97,21 @@ function Accessory({ type }) {
         </g>
       )
     default:
-      return null
+      return <ExtraHat type={type} />
   }
 }
 
-function Eyes({ mood, n, happy }) {
+function Eyes({ mood, n, happy, hungry }) {
   if (happy) return <path d="M-7 2Q0 -13 7 2" fill="none" />
+  if (hungry)
+    return (
+      <g>
+        <path d={n < 0 ? 'M-10-17Q0-15 8-23' : 'M-8-23Q0-15 10-17'} fill="none" strokeWidth="3" />
+        <ellipse rx="9" ry="11" />
+        <circle cx="-3" cy="-5" r="4" fill="#fff" stroke="none" />
+        <path d="M-6 6q6 5 12 0" fill="none" stroke="#a5cce7" strokeWidth="3" />
+      </g>
+    )
   if (mood === '설레')
     return (
       <g stroke="#b44363" strokeWidth="2.5">
@@ -172,7 +182,20 @@ const silhouettes = [
     'M-17 152C-19 113 7 80 42 59C67 44 94 37 131 39C192 40 238 65 260 114C284 167 253 201 209 215C160 230 79 228 33 213C0 202 -15 183 -17 152Z',
   ),
 ]
-export function Stone({ color = '구름', accessory, side = 0, happy = false, mood, plump, fedAt }) {
+export function Stone({
+  color = '구름',
+  accessory,
+  side = 0,
+  happy = false,
+  mood,
+  plump,
+  fedAt,
+  washedAt,
+  outfit,
+  showNeeds = false,
+}) {
+  const stats = useNeeds(showNeeds, fedAt, washedAt)
+  const hungry = !happy && stats.hunger >= 66
   const stage = usePlumpness({ plump, fedAt })
   const size = stage / maxPlump
   const mouths = {
@@ -257,6 +280,8 @@ export function Stone({ color = '구름', accessory, side = 0, happy = false, mo
           <circle cx="193" cy="194" r="2.7" />
           <ellipse cx="205" cy="190" rx="4.5" ry="3" />
         </g>
+        <Outfit item={outfit} />
+        <Smudges dirt={stats.dirt} />
         <rect
           x="-24"
           width="298"
@@ -284,22 +309,25 @@ export function Stone({ color = '구름', accessory, side = 0, happy = false, mo
               />
               <path d="M-7 2l2 -5M0 2l2 -5M7 2l2 -5" stroke="#ef818b" strokeWidth="1.8" />
             </g>
-            <Eyes n={n} mood={mood} happy={happy} />
+            <Eyes hungry={hungry} n={n} mood={mood} happy={happy} />
           </g>
         ))}
         <path
           d={
             happy
               ? 'M-11 6 Q0 10 11 6 Q8 26 -4 21 Q-10 19 -11 6Z'
-              : mouths[mood] || (side ? 'M-11 6 Q-7 15 0 8 Q7 15 11 6' : 'M-10 6 Q0 19 10 6')
+              : hungry
+                ? 'M-11 13Q-8 5-4 10T3 10T11 13'
+                : mouths[mood] || (side ? 'M-11 6 Q-7 15 0 8 Q7 15 11 6' : 'M-10 6 Q0 19 10 6')
           }
-          fill={happy || mood === '설레' || mood === '피곤해' ? '#ff929d' : 'none'}
+          fill={!hungry && (happy || mood === '설레' || mood === '피곤해') ? '#ff929d' : 'none'}
           strokeWidth="4"
         />
       </g>
       <g stroke={outline} strokeWidth="4.4" transform={accessoryPosition}>
         <Accessory type={accessory} />
       </g>
+      <Signals {...stats} side={side} />
     </svg>
   )
 }

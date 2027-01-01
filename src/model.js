@@ -24,7 +24,7 @@ export const makeUser = (name, code) => ({
   school: '',
   gender: '',
   home: '',
-  theme: '초록 들판',
+  theme: '포근한 방',
   gems: 0,
   foods: inventory([2, 2, 2, 1, 1, 1]),
   questions: [],

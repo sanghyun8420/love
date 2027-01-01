@@ -305,7 +305,7 @@ function Wash({ other, complete, busy, done }) {
               )
           }}
         >
-          <Stone {...other} side={1} happy={done || flow || full} />
+          <Stone showNeeds {...other} side={1} happy={done || flow || full} />
           <div
             className="suds"
             style={{ opacity: 1 - rinsed / 100, translate: '0 ' + rinsed * 0.25 + '%' }}
@@ -400,7 +400,7 @@ function Kitchen({ other, me, complete, busy, shop, notify }) {
           disabled={busy || !available.length}
           {...feedTap}
         >
-          <Stone {...other} side={1} happy={!!(near || busy || last)} />
+          <Stone showNeeds {...other} side={1} happy={!!(near || busy || last)} />
           {last && <span className="yum">♥</span>}
         </button>
         <div className="plate" />

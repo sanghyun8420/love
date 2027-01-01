@@ -17,13 +17,14 @@ import { Calendar, EventForm } from './Calendar'
 import { Alerts, QuickAlerts, useNotifications } from './Alerts'
 import { previousView, useUpdates } from './updates'
 import { DailyForm } from './Daily'
-import { Shop } from './Tabs'
+import { Shop, Preview } from './Tabs'
 import { Questions, QuestionForm } from './Questions'
 import { CareRoom } from './Rooms'
 import { Games } from './Games'
 import { Install, InstallOffer } from './Install'
 import { Settings, Pair, Profile, DateField } from './Account'
-import { delta, themes } from './model'
+import { delta } from './model'
+import { Workout, Pat } from './Play'
 import '@fontsource/jua'
 import '@fontsource-variable/nunito'
 import 'pretendard/dist/web/variable/pretendardvariable.css'
@@ -32,6 +33,7 @@ import './garden.css'
 import './rooms.css'
 import './questions.css'
 import './presence.css'
+import './living.css'
 
 import { Auth, Welcome } from './Entry'
 import { useCouple } from './sync'
@@ -141,7 +143,7 @@ function App() {
     return send({ type: 'edit', patch })
   }
   function open(next, details) {
-    if (['schedule', 'question', 'poll'].includes(next)) setDraft(details ?? null)
+    if (['schedule', 'question', 'poll', 'preview'].includes(next)) setDraft(details ?? null)
     if (next === 'alerts') change({ unread: false })
     setPage(next)
   }
@@ -155,10 +157,7 @@ function App() {
   }
   const side = Number(page.endsWith('1'))
   const person = side ? other : me
-  function play(kind) {
-    send({ type: 'care', target: person.code, kind })
-    close()
-  }
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(me.code)
@@ -179,7 +178,6 @@ function App() {
     change,
     notify,
     side,
-    play,
     go,
     copy,
     days,
@@ -194,9 +192,13 @@ function App() {
   if (other && (page === 'feed1' || page === 'bath1'))
     return <CareRoom {...shared} bath={page === 'bath1'} toast={toast} />
   function modal() {
+    if (page.startsWith('pat')) return <Pat {...shared} />
+    if (page === 'workout') return <Workout {...shared} />
     if (page.startsWith('info')) return <StoneInfo {...shared} />
     if (page.startsWith('care')) return <Care {...shared} />
     switch (page) {
+      case 'preview':
+        return <Preview {...shared} />
       case 'schedule':
         return <EventForm {...shared} />
       case 'gems':
@@ -240,9 +242,9 @@ function App() {
     }
   }
   return (
-    <div className={'app ' + (tab ? 'inner' : 't' + themes.indexOf(me.theme))}>
+    <div className={'app ' + (tab ? 'inner' : 'living')}>
       <InstallOffer />
-      <div className="field landscape" />
+      {tab !== 0 && <div className="inside-wall" />}
       <header>
         <button
           className="startmark"

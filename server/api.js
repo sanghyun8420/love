@@ -1,3 +1,5 @@
+import { homeState } from '../src/catalog.js'
+import { customize, exercise } from './living.js'
 import { placeLabel } from '../src/road.js'
 import { orchard, turn } from '../src/melon/round.js'
 import { buildQuestion, solveQuestion, pollAction } from './questions.js'
@@ -46,6 +48,7 @@ function roomResponse(current, version, data, now, earned = 0) {
       message: '',
       place: '',
       ...user,
+      workout: code === current ? user.workout : undefined,
       melon: code === current ? melon : { score: melon.score, best: melon.best },
       questions,
       foods: inventory(user.foods),
@@ -55,6 +58,7 @@ function roomResponse(current, version, data, now, earned = 0) {
   return json({
     current,
     polls: data.polls ?? [],
+    house: data.house ?? homeState(),
     version,
     users,
     event: data.event,
@@ -192,6 +196,11 @@ function apply(data, current, command, now) {
       reward = 'dailyAnswer'
       notice(partner, me.name + ' 님이 하루 퀴즈에 답했어요.')
     }
+  } else if (command.type === 'furnish' || command.type === 'dress') {
+    customize(data, me, command)
+  } else if (command.type === 'startRun' || command.type === 'finishRun') {
+    check(!command.target || command.target === current, '내 돌멩이만 운동할 수 있어요.')
+    exercise(me, command)
   } else if (command.type === 'stock') {
     check(foods.includes(command.item))
     const price = prices[foods.indexOf(command.item)]
@@ -235,8 +244,16 @@ async function connect(db, room, current, command) {
     .bind(code)
     .first()
   check(target, '코드가 올바르지 않거나 이미 사용됐어요.')
-  const me = JSON.parse(room.data).users[current]
-  const other = JSON.parse(target.data).users[code]
+  const source = JSON.parse(room.data)
+  const destination = JSON.parse(target.data)
+  const me = source.users[current]
+  const other = destination.users[code]
+  // Keep purchases from both solo rooms. The inviting room wins placement conflicts.
+  const house = destination.house ?? source.house ?? homeState()
+  if (destination.house && source.house) {
+    house.owned = [...new Set([...house.owned, ...source.house.owned])]
+    house.placed = { ...source.house.placed, ...house.placed }
+  }
   me.partner = code
   other.partner = current
   me.start = other.start
@@ -249,7 +266,7 @@ async function connect(db, room, current, command) {
   const users = { [current]: me, [code]: other }
   initializePets(users)
   const now = today()
-  const data = { users, daily: { start: now, editor: code, answers: {}, custom: [] } }
+  const data = { users, house, daily: { start: now, editor: code, answers: {}, custom: [] } }
   const version = Math.max(target.version, room.version) + 1
   // Both snapshots must still be solo rooms at the observed revisions.
   // D1 runs the update and retirement of the second room atomically.
