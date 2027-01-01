@@ -31,7 +31,7 @@
 }
 .app.living .home {
   top: calc(var(--top) + var(--head) + 4px);
-  bottom: calc(var(--bottom) + var(--nav) + var(--alert-space));
+  bottom: calc(var(--bottom) + var(--nav) + var(--alert-space) + 5px);
   display: flex;
   align-items: center;
   flex-direction: column;
@@ -122,12 +122,44 @@
     inset 0 0 0 5px #fff1e059,
     0 1px 0 #ca773829;
 }
+.app.living .activity-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: min(4vw, 26px);
+  flex: none;
+  margin-top: auto;
+  padding-top: clamp(5px, 1.5dvh, 18px);
+  padding-bottom: 11px;
+  z-index: 1;
+}
+.app.living .status-side {
+  display: flex;
+  justify-content: center;
+  width: min(44vw, calc(1.04 * var(--rock)));
+  margin: 0;
+}
+.app.living .room-set {
+  flex: 0 1 min(43.64vw, 37dvh, 380px);
+}
+.app.living .activity-row .bubble::before {
+  left: 46%;
+}
+.app.living .activity-row .bubble.presence {
+  padding: 7px 10px;
+}
+@media (max-height: 675px) {
+  .app.living .activity-row {
+    padding-top: 4px;
+    padding-bottom: 8px;
+  }
+}
 .living .pets {
   translate: none;
   flex: none;
   width: auto;
   gap: 0;
-  margin: 6px 0 5px;
+  margin: clamp(-19px, -2dvh, -8px) 0 auto;
   position: relative;
   left: auto;
 }
@@ -140,7 +172,7 @@
   align-items: center;
   gap: 9px;
 }
-.app.living .pets .bubble {
+.app.living .activity-row .bubble {
   position: relative;
   bottom: auto;
   left: auto;
@@ -155,20 +187,14 @@
   box-shadow: 0 4px 0 #b768402b;
   font-size: clamp(13px, 1.78dvh, 18px);
 }
-.app.living .pets .active-line {
+.app.living .activity-row .active-line {
   max-width: 100%;
   min-width: 0;
   line-height: 1.2;
 }
-.app.living .pets .activity-text {
+.app.living .activity-row .activity-text {
   text-overflow: ellipsis;
   overflow: hidden;
-}
-.app.living .p0 .bubble {
-  margin-right: calc(0.21 * var(--rock));
-}
-.app.living .p1 .bubble {
-  margin-left: calc(0.21 * var(--rock));
 }
 .app.living .pets .body > .name {
   position: relative !important;
@@ -249,7 +275,7 @@
     width: 18px;
     height: 18px;
   }
-  .app.living .pets .bubble {
+  .app.living .activity-row .bubble {
     min-height: 30px;
     font-size: 13px;
     padding: 6px 9px;
@@ -299,7 +325,7 @@
   .app.living .care-bars svg {
     display: none;
   }
-  .app.living .pets .bubble {
+  .app.living .activity-row .bubble {
     padding: 4px 8px;
   }
   .app.living .pets .body > .name > span:first-child {
@@ -805,4 +831,42 @@
     width: min(48vw, 730px);
     left: calc((100vw - min(48vw, 730px)) / 4 - 110px);
   }
+}
+.target-lane[data-direction]::before {
+  content: '';
+  position: absolute;
+  top: -9px;
+  left: calc(50% - 8px);
+  border: solid #2c906f;
+  border-width: 0 2px 2px 0;
+  width: 8px;
+  height: 8px;
+  transform: rotate(-45deg);
+}
+.target-lane[data-direction='left']::before {
+  transform: rotate(135deg);
+  left: calc(50% - 2px);
+}
+.target-lane[data-tracking='true'] {
+  background: #5bd4a9;
+  box-shadow: 0 0 0 3px #61d8b045;
+}
+.training .balance-track {
+  margin-top: 20px;
+}
+.training .balance-track + progress::-webkit-progress-value {
+  background: #46b994;
+}
+.storefront .shop .tile > .new-stock {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 3px 6px;
+  font:
+    900 10px/1 'Nunito Variable',
+    sans-serif;
+  letter-spacing: 0.4px;
+  border-radius: 7px;
+  background: #ffe5ed;
+  color: #b94462;
 }

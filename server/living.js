@@ -1,14 +1,6 @@
 import { check } from './common.js'
-import {
-  clothes,
-  furnishings,
-  homeState,
-  isOwned,
-  rounds,
-  holdMs,
-  targetAt,
-  balanceRadius,
-} from '../src/catalog.js'
+import { clothes, furnishings, homeState, isOwned } from '../src/catalog.js'
+import { validRun } from '../src/balance.js'
 import { plumpLevel } from '../src/model.js'
 
 export function customize(data, me, cmd) {
@@ -26,6 +18,8 @@ export function customize(data, me, cmd) {
   }
   if (cmd.mode === 'buy') {
     check(!isOwned(record, owned), '이미 보유한 물건이에요.', 409)
+    // Never charge a newly raised price from an old preview on an installed client.
+    check(cmd.price === price, '가격이 바뀌었어요. 앱을 다시 열고 확인해 주세요.', 409)
     check((me.gems ?? 0) >= price, '보석하트가 부족해요.')
     me.gems -= price
     owned.push(name)
@@ -41,23 +35,10 @@ export function exercise(me, cmd) {
   }
   const run = me.workout
   check(run && cmd.id === run.id, '새 운동을 시작해 주세요.', 409)
-  const duration = now - run.start
-  check(duration >= rounds * holdMs && duration <= 30 * 60000, '운동 시간을 확인해 주세요.')
-  check(Array.isArray(cmd.holds) && cmd.holds.length === rounds)
-  let end = 0
-  for (const [i, pair] of cmd.holds.entries()) {
-    check(Array.isArray(pair) && pair.length === 2)
-    const [t, x] = pair
-    check(
-      Number.isInteger(t) &&
-        t >= end + holdMs &&
-        t <= duration + 250 &&
-        Number.isFinite(x) &&
-        Math.abs(targetAt(i, t) - x) <= balanceRadius + 0.1,
-      '균형을 다시 맞춰 주세요.',
-    )
-    end = t
-  }
+  check(
+    validRun(run.id, cmd.holds, now - run.start),
+    '운동 기록을 확인할 수 없어요. 다시 시작해 주세요.',
+  )
   if (plumpLevel(me, now) > 0) me.plump--
   delete me.workout
 }

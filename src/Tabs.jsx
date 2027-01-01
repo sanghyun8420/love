@@ -3,7 +3,7 @@ import { Check, Shirt, Sofa, Utensils, Package, ChevronRight } from 'lucide-reac
 import { Stone, Jewel } from './Art'
 import { SymbolIcon } from './Home'
 import { prices, foods } from './model'
-import { clothes, furnishings, isOwned } from './catalog'
+import { clothes, furnishings, isOwned, additions } from './catalog'
 import { Furniture, House } from './House'
 
 const groups = [
@@ -112,6 +112,11 @@ export function Shop({ db, me, notify, send, open, saving }) {
                     <Stone color={me.color} {...{ [slot]: name }} />
                   )}
                   {name}
+                  {shared && additions.includes(record) && !have && (
+                    <span className="new-stock" aria-hidden="true">
+                      NEW
+                    </span>
+                  )}
                   {active && <Check size={15} />}
                   {have ? (
                     <small>
@@ -135,7 +140,7 @@ export function Preview({ db, me, send, saving, draft, close, notify }) {
   const mode = have ? (active && shared ? 'remove' : 'equip') : 'buy'
   const short = !have && me.gems < price
   async function apply() {
-    if (await send({ type: shared ? 'furnish' : 'dress', mode, item: name })) {
+    if (await send({ type: shared ? 'furnish' : 'dress', mode, item: name, price })) {
       close()
       notify(
         mode === 'remove'
@@ -164,7 +169,9 @@ export function Preview({ db, me, send, saving, draft, close, notify }) {
           : shared
             ? active
               ? '보관한 가구는 언제든 다시 꺼낼 수 있어요.'
-              : '자리를 바꾸면 원래 있던 가구는 보관돼요.'
+              : db.house.placed[slot]
+                ? '지금 놓인 ' + db.house.placed[slot] + ' 대신 배치해요. 기존 가구는 보관돼요.'
+                : '구매하면 두 사람의 집에 바로 배치돼요.'
             : '나머지 소품은 그대로 유지돼요.'}
       </p>
       {active && !shared ? (

@@ -97,6 +97,41 @@ export function Home({ me, other, db, open, action, go }) {
           </button>
         )}
       </div>
+      <div className="activity-row">
+        {[me, other].map((person, i) => {
+          if (!person) return null
+          const status = person.activity || (i ? '활동 미설정' : '활동 설정')
+          return (
+            <div key={person.code} className={'status-side p' + i}>
+              <button
+                className={
+                  'bubble ' +
+                  (person.message || person.place ? ' presence ' : '') +
+                  (person.activity && !activities.includes(status) ? 'custom-bubble' : '')
+                }
+                title={status}
+                aria-label={[person.pet, status, person.message, person.place]
+                  .filter(Boolean)
+                  .join(' · ')}
+                onClick={() => open(i ? 'care1' : 'status')}
+              >
+                <span className="active-line">
+                  {person.activity && <SymbolIcon value={status} />}
+                  <span className="activity-text">{status}</span>
+                  {!i && <Pencil size={14} />}
+                </span>
+                {person.message && <small className="say">{person.message}</small>}
+                {person.place && (
+                  <small className="where">
+                    <MapPin size={12} />
+                    <span>{person.place}</span>
+                  </small>
+                )}
+              </button>
+            </div>
+          )
+        })}
+      </div>
       <House placed={db.house.placed} />
       <div className="pets">
         {other && (
@@ -113,31 +148,8 @@ export function Home({ me, other, db, open, action, go }) {
               </button>
             )
           const effect = action?.target === i && action
-          const status = person.activity || (i ? '활동 미설정' : '활동 설정')
           return (
             <div className={'pet p' + i} key={i}>
-              <button
-                className={
-                  'bubble ' +
-                  (person.message || person.place ? ' presence ' : '') +
-                  (person.activity && !activities.includes(status) ? 'custom-bubble' : '')
-                }
-                title={status}
-                onClick={() => open(i ? 'care1' : 'status')}
-              >
-                <span className="active-line">
-                  {person.activity && <SymbolIcon value={status} />}
-                  <span className="activity-text">{status}</span>
-                  {!i && <Pencil size={14} />}
-                </span>
-                {person.message && <small className="say">{person.message}</small>}
-                {person.place && (
-                  <small className="where">
-                    <MapPin size={12} />
-                    <span>{person.place}</span>
-                  </small>
-                )}
-              </button>
               <button
                 className="body"
                 aria-label={person.pet + ' 돌보기'}

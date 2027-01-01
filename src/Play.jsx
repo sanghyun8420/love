@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { ChevronsLeftRight, Play, RotateCw, Heart, Check, Footprints } from 'lucide-react'
 import { Stone, Love, usePlumpness } from './Art'
-import { holdMs, rounds, balanceRadius, targetAt } from './catalog'
+import { stages, rounds, graceMs, targetAt } from './balance'
 import { maxPlump } from './model'
 
 export function Pat({ person, side, send, close }) {
@@ -163,6 +163,7 @@ export function Workout({ me, send, saving, close }) {
     x = useRef(50),
     run = useRef(null)
   const active = phase === 'running'
+  const stage = stages[Math.min(count, rounds - 1)]
   async function start() {
     if (saving) return
     setPhase('loading')
@@ -182,24 +183,37 @@ export function Workout({ me, send, saving, close }) {
       setPhase('idle')
       return
     }
-    if (!run.current || run.current.id !== id)
-      run.current = { id, base: performance.now(), holds: [], entered: null }
+    if (!run.current || run.current.id !== id) {
+      run.current = { id, base: performance.now(), holds: [], samples: [] }
+      setCount(0)
+    }
     const game = run.current
-    let frame,
-      prev = -1
+    let frame
     function tick(now) {
       const t = Math.max(0, Math.floor(now - game.base))
-      if (document.hidden || t - prev > 200) game.entered = null
-      prev = t
-      const center = targetAt(game.holds.length, t)
-      target.current.style.left = center + '%'
-      if (Math.abs(x.current - center) <= balanceRadius && !document.hidden) {
-        game.entered ??= t
-        const held = t - game.entered
-        gauge.current.value = Math.min(100, (held / holdMs) * 100)
-        if (held >= holdMs) {
-          game.holds.push([t, x.current])
-          game.entered = null
+      const round = game.holds.length
+      const { center, direction } = targetAt(id, round, t)
+      const { radius, hold } = stages[round]
+      const samples = game.samples
+      const lane = target.current
+      lane.style.left = center + '%'
+      lane.dataset.direction = direction === 1 ? 'right' : 'left'
+      const last = samples.at(-1)?.[0] ?? -Infinity
+      if (document.hidden || t - last > graceMs) {
+        samples.length = 0
+        gauge.current.value = 0
+      }
+      const inZone = !document.hidden && Math.abs(x.current - center) <= radius
+      lane.dataset.tracking = String(inZone)
+      if (inZone) {
+        const elapsed = t - (samples[0]?.[0] ?? t)
+        gauge.current.value = Math.min(100, (elapsed / hold) * 100)
+        // Capture a short trace, not a request per frame. If the finger slips,
+        // keep earlier completed stages, restarting only this hold.
+        if (!samples.length || t - last >= 90 || elapsed >= hold) samples.push([t, x.current])
+        if (elapsed >= hold) {
+          game.holds.push(samples)
+          game.samples = []
           setCount(game.holds.length)
           if (game.holds.length === rounds) {
             setPhase('saving')
@@ -210,9 +224,6 @@ export function Workout({ me, send, saving, close }) {
           }
           gauge.current.value = 0
         }
-      } else {
-        game.entered = null
-        gauge.current.value = 0
       }
       frame = requestAnimationFrame(tick)
     }
@@ -255,11 +266,17 @@ export function Workout({ me, send, saving, close }) {
                 ? '균형을 5번 잡으면 한 단계 가벼워져요.'
                 : '지금은 가장 가벼워요. 연습해 볼까요?'}
       </h3>
-      <p>{finished ? '수고했어요!' : '분홍 공을 좌우로 끌어 민트색 구간 안에서 잠시 멈춰요.'}</p>
+      <p>
+        {finished
+          ? '수고했어요!'
+          : active
+            ? '민트색 구간 안에서 ' + stage.hold / 1000 + '초간 따라가요.'
+            : '분홍 공을 끌어 움직이는 민트색 구간을 따라가요. 한 번 성공할 때마다 구간이 더 빠르고 좁아져요.'}
+      </p>
       {!finished && (
         <>
           <div className="balance-track">
-            <div className="target-lane" ref={target} style={{ width: balanceRadius * 2 + '%' }}>
+            <div className="target-lane" ref={target} style={{ width: stage.radius * 2 + '%' }}>
               <ChevronsLeftRight />
             </div>
             <input
@@ -270,6 +287,12 @@ export function Workout({ me, send, saving, close }) {
               aria-label="균형 잡기"
               value={position}
               disabled={!active}
+              onKeyDown={(e) => {
+                if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+                e.preventDefault()
+                x.current = Math.max(0, Math.min(100, x.current + (e.key === 'ArrowLeft' ? -3 : 3)))
+                move(x.current)
+              }}
               onChange={(e) => {
                 x.current = Number(e.target.value)
                 move(x.current)
@@ -288,6 +311,8 @@ export function Workout({ me, send, saving, close }) {
             move(50)
             gauge.current.value = 0
             target.current.style.left = '26%'
+            delete target.current.dataset.tracking
+            delete target.current.dataset.direction
           }}
         >
           운동 멈추기

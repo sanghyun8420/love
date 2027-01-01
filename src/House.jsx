@@ -1,7 +1,9 @@
 import React from 'react'
-import { furnishings } from './catalog'
+import { NewPiece } from './MoreFurniture'
+import { furnishings, additions } from './catalog'
 
 const frames = {
+  table: [176, 133, 94, 54],
   sofa: [37, 80, 174, 92],
   tv: [255, 47, 116, 80],
   console: [303, 131, 79, 43],
@@ -21,6 +23,7 @@ function Heart({ x = 0, y = 0, fill = '#fc8996' }) {
   )
 }
 function Piece({ slot, name }) {
+  if (additions.some(([label]) => label === name)) return <NewPiece name={name} />
   if (slot === 'sofa') {
     const [fabric, base, trim] =
       name === '민트 소파'
@@ -328,6 +331,7 @@ export function House({ placed }) {
         {piece('sofa')}
         {piece('plant')}
         {piece('console')}
+        {piece('table')}
       </svg>
     </div>
   )
