@@ -149,7 +149,29 @@
   background: #ffdde2;
   box-shadow: inset 0 0 0 2px #ee7987;
 }
+.plot .land-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: #fff9dc8a;
+  border: 2px solid #fff9dc;
+  animation: land-glow 0.28s ease-out;
+}
+@keyframes land-glow {
+  from {
+    opacity: 1;
+    transform: scale(0.76);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.14);
+  }
+}
 .plot .burst {
+  pointer-events: none;
+  opacity: 0;
   position: absolute;
   inset: 0;
   display: grid;
@@ -350,11 +372,32 @@
 }
 .game-switch {
   height: 44px;
-  margin: 0 72px 9px 0;
+  margin: 0 120px 9px 0;
 }
 .game-switch button {
   font-size: clamp(13px, 3.7vw, 16px);
   height: 34px;
+  white-space: nowrap;
+  gap: 4px;
+}
+.game-vibration {
+  position: absolute;
+  right: 72px;
+  top: 13px;
+  width: 42px;
+  height: 44px;
+  border-radius: 16px;
+  background: white;
+  color: var(--muted);
+}
+.game-vibration[aria-pressed='true'] {
+  background: #ffeef2;
+  color: #ce496d;
+}
+@media (max-width: 365px) {
+  .game-switch button span {
+    display: none;
+  }
 }
 .garden .title h1 {
   display: none;
@@ -448,6 +491,7 @@
     height: 36px;
     margin-bottom: 5px;
   }
+  .game-vibration,
   .garden .title .text {
     height: 36px;
   }

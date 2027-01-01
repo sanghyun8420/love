@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync, readdirSync } from 'node:fs'
 import worker from './worker.js'
-import { stages, targetAt, validRun } from '../src/balance.js'
+import { stages, targetAt, validRun, stageAt, unlockedRounds } from '../src/balance.js'
 import { fresh, place } from '../src/puzzle.js'
 
 import { prompts } from './prompts.js'
 import { schedule } from './daily.js'
-import { anniversary, today, add, maxPlump, plumpLevel, digestMs } from '../src/model.js'
+import { needs, anniversary, today, add, maxPlump, plumpLevel, digestMs } from '../src/model.js'
 
 function local() {
   const sql = new DatabaseSync(':memory:')
@@ -654,11 +654,16 @@ test('돌봄 알림은 낮에 동의한 기기에만 하루에 한 번 전송', 
   assert.equal(post.mock.callCount(), 1)
 })
 
-test('게임은 한 판을 이어서 할 수 있고, 세 조각과 합치기마다 서버에서 한 번씩 지급한다', async () => {
-  const { call, register } = local()
+test('블록 12개와 과일 5쌍마다 한 번 지급하며 새 판에서도 게임별 진척도를 유지한다', async () => {
+  const { call, register, sql } = local()
   const a = await register('gamer111')
   const b = await register('gamer222')
   await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  sql
+    .prepare(
+      "UPDATE love_rooms SET data=json_set(data,'$.users.' || owner || '.gameProgress',json(?)) WHERE owner=?",
+    )
+    .run(JSON.stringify({ blocks: 9, fruit: 4 }), a.code)
   let data = await call('couple', null, a.cookie)
   let board = data.users[a.code].game
   const change = async (cmd, expect = 200) => {
@@ -677,6 +682,7 @@ test('게임은 한 판을 이어서 할 수 있고, 세 조각과 합치기마�
     board = place(board, slot, index)
     const saved = await change(action)
     assert.deepEqual(saved.gamePatch.game, board)
+    assert.equal(saved.gamePatch.gameProgress.blocks, (10 + slot) % 12)
     assert.equal(saved.earned, slot === 2 ? 1 : 0)
     assert.equal(saved.gamePatch.gems, slot === 2 ? 1 : 0)
     assert.equal(saved.users, undefined)
@@ -686,6 +692,7 @@ test('게임은 한 판을 이어서 할 수 있고, 세 조각과 합치기마�
   assert.equal(dropped.earned, 0)
   const merged = await change({ type: 'melon', action: 'drop', turn: 1, x: 300 })
   assert.equal(merged.earned, 1)
+  assert.deepEqual(merged.gamePatch.gameProgress, { blocks: 0, fruit: 0 })
   assert.equal(merged.gamePatch.gems, 2)
   assert.equal(merged.gamePatch.rewards.fruit, 1)
   assert.equal(merged.gamePatch.rewards.blocks, 1)
@@ -717,7 +724,7 @@ test('서버보다 뒤처진 게임 화면에는 짝꿍의 변경 사항까지 �
   assert.equal(updated.gamePatch, undefined)
 })
 
-test('수박정원 연쇄 합치기도 과일 한 쌍당 보석하트 한 개를 준다', async () => {
+test('수박정원에서 연쇄 합치기로 5쌍을 넘기면 남는 횟수를 다음 목표로 이월한다', async () => {
   const { call, register, sql } = local()
   const a = await register('combo11')
   const fromDb = () =>
@@ -726,6 +733,7 @@ test('수박정원 연쇄 합치기도 과일 한 쌍당 보석하트 한 개를
   const first = await call('couple', { type: 'melon', action: 'drop', turn: 0, x: 300 }, a.cookie)
   assert.equal(first.earned, 0)
   const snapshot = fromDb()
+  snapshot.users[a.code].gameProgress = { fruit: 4 }
   const game = snapshot.users[a.code].melon
   const state = game.state
   const base = state.bodies[0]
@@ -738,8 +746,12 @@ test('수박정원 연쇄 합치기도 과일 한 쌍당 보석하트 한 개를
   sql.prepare('UPDATE love_rooms SET data=? WHERE owner=?').run(JSON.stringify(snapshot), a.code)
   const after = await call('couple', { type: 'melon', action: 'drop', turn: 1, x: 300 }, a.cookie)
   assert.equal(after.users[a.code].melon.state.bodies.length, 1)
-  assert.equal(after.earned, 2)
-  assert.equal(after.users[a.code].gems, 2)
+  assert.equal(after.earned, 1)
+  assert.equal(after.users[a.code].gems, 1)
+  assert.equal(after.users[a.code].gameProgress.fruit, 1)
+  const reset = await call('couple', { type: 'melon', action: 'restart', turn: 2 }, a.cookie)
+  assert.equal(reset.users[a.code].gameProgress.fruit, 1)
+  assert.equal(reset.earned, 0)
 })
 
 test('연속 식사는 짝꿍만 통통하게 만들며, 최대 여섯 단계에서 네 시간마다 한 단계씩 줄어든다', async (t) => {
@@ -764,12 +776,14 @@ test('연속 식사는 짝꿍만 통통하게 만들며, 최대 여섯 단계에
     assert.equal(plumpLevel(r.users[me.code]), 0)
     assert.equal(plumpLevel(r.users[mate.code]), Math.min(++eaten, maxPlump))
     assert.equal(r.users[me.code].gems, Math.min(eaten, 3))
+    assert.equal(needs(r.users[mate.code]).dirt, eaten * 5)
+    assert.equal(needs(r.users[me.code]).dirt, 0)
   }
   now += digestMs - 1
   assert.equal(await level(), 6)
   now += 1
   assert.equal(await level(), 5)
-  await feed('wash')
+  assert.equal(needs((await feed('wash')).users[mate.code]).dirt, 0)
   await feed('pat')
   now += 2 * digestMs
   assert.equal(await level(), 3)
@@ -814,29 +828,29 @@ test('가구는 함께 구매하고 옷은 개인이 보관한다. 동시에 사
   const { call, register, sql } = local()
   const a = await register('house11'),
     b = await register('house22')
-  const sofa = { type: 'furnish', mode: 'buy', item: '민트 소파', price: 24 }
+  const sofa = { type: 'furnish', mode: 'buy', item: '민트 소파', price: 96 }
   await call('couple', sofa, a.cookie, 400)
   await call('couple', { ...sofa, price: 0 }, a.cookie, 409)
   await call('couple', { ...sofa, mode: 'equip' }, a.cookie, 400)
   await call('couple', { type: 'edit', patch: { wardrobe: ['토끼 귀'] } }, a.cookie, 400)
   await call('couple', { type: 'edit', patch: { accessory: '토끼 귀' } }, a.cookie, 400)
-  sql.exec("UPDATE love_rooms SET data=json_set(data,'$.users.' || owner || '.gems',100)")
-  await call('couple', { ...sofa, price: 4 }, a.cookie, 409)
+  sql.exec("UPDATE love_rooms SET data=json_set(data,'$.users.' || owner || '.gems',400)")
+  await call('couple', { ...sofa, price: 24 }, a.cookie, 409)
   await call('couple', { ...sofa, price: undefined }, a.cookie, 409)
-  assert.equal((await call('couple', null, a.cookie)).users[a.code].gems, 100)
+  assert.equal((await call('couple', null, a.cookie)).users[a.code].gems, 400)
   await call('couple', sofa, a.cookie)
-  await call('couple', { ...sofa, item: '와이드 TV', price: 30 }, b.cookie)
+  await call('couple', { ...sofa, item: '와이드 TV', price: 120 }, b.cookie)
   const pair = await call('couple', { type: 'connect', code: a.code }, b.cookie)
   assert.equal(pair.house.placed.sofa, sofa.item)
   assert.equal(pair.house.placed.tv, '와이드 TV')
   assert.deepEqual(pair.house.owned.sort(), [sofa.item, '와이드 TV'].sort())
-  const wear = { type: 'dress', mode: 'buy', item: '토끼 귀', price: 15 }
+  const wear = { type: 'dress', mode: 'buy', item: '토끼 귀', price: 60 }
   const dressed = await call('couple', wear, a.cookie)
-  assert.equal(dressed.users[a.code].gems, 61)
+  assert.equal(dressed.users[a.code].gems, 244)
   assert.equal(dressed.users[a.code].accessory, wear.item)
   await call('couple', { ...wear, mode: 'equip' }, b.cookie, 400)
   await call('couple', wear, a.cookie, 409)
-  await call('couple', { ...wear, item: '나비넥타이', price: 10 }, a.cookie)
+  await call('couple', { ...wear, item: '나비넥타이', price: 40 }, a.cookie)
   const consoleTable = { ...sofa, item: '게임 콘솔' }
   const attempts = await Promise.allSettled(
     [a, b].map((u) => call('couple', consoleTable, u.cookie)),
@@ -847,7 +861,7 @@ test('가구는 함께 구매하고 옷은 개인이 보관한다. 동시에 사
     v = state.users[b.code]
   assert.equal(u.accessory, wear.item)
   assert.equal(u.outfit, '나비넥타이')
-  assert.equal(u.gems + v.gems, 97)
+  assert.equal(u.gems + v.gems, 388)
   assert.equal(state.house.placed.console, '게임 콘솔')
   const removed = await call('couple', { ...consoleTable, mode: 'remove' }, b.cookie)
   assert.equal(removed.house.placed.console, undefined)
@@ -889,6 +903,9 @@ test('내 돌만 운동하고 다섯 차례 균형을 맞춰야 한 단계 줄�
   assert.equal(result.users[a.code].plump, 1)
   assert.equal(result.users[a.code].fedAt, me.fedAt)
   assert.equal(result.users[a.code].washedAt, me.washedAt)
+  assert.equal(needs(result.users[a.code]).dirt, 25)
+  assert.equal(needs(result.users[b.code]).dirt, 0)
+  assert.equal(result.users[a.code].runWins, 1)
   assert.equal(result.users[b.code].plump, undefined)
   await call('couple', finish, a.cookie, 409)
   const practice = (await call('couple', start, b.cookie)).users[b.code]
@@ -902,13 +919,14 @@ test('내 돌만 운동하고 다섯 차례 균형을 맞춰야 한 단계 줄�
   assert.equal(done.users[a.code].plump, 1)
 })
 
-function trackWorkout(id) {
+function trackWorkout(id, goal = 5, wins = 0) {
   let t = 0
-  return stages.map(({ hold }, i) => {
+  return Array.from({ length: goal }, (_, i) => {
+    const { hold } = stageAt(i, wins)
     t += 250
     return Array.from({ length: Math.ceil(hold / 100) + 1 }, () => {
       t += 100
-      return [t, Math.round(targetAt(id, i, t).center)]
+      return [t, Math.round(targetAt(id, i, t, wins).center)]
     })
   })
 }
@@ -957,17 +975,101 @@ test('이전에 산 물건은 추가 차감 없이 적용하며 새 테이블은
   const a = await register('sofaowner')
   const data = JSON.parse(sql.prepare('SELECT data FROM love_rooms WHERE owner=?').get(a.code).data)
   data.house = { owned: ['민트 소파'], placed: { sofa: '살구 소파' } }
-  Object.assign(data.users[a.code], { wardrobe: ['헤드폰'], gems: 22 })
+  Object.assign(data.users[a.code], { wardrobe: ['헤드폰'], gems: 88 })
   sql.prepare('UPDATE love_rooms SET data=? WHERE owner=?').run(JSON.stringify(data), a.code)
   await call('couple', { type: 'dress', mode: 'equip', item: '헤드폰' }, a.cookie)
   const worn = await call('couple', { type: 'furnish', mode: 'equip', item: '민트 소파' }, a.cookie)
   assert.equal(worn.users[a.code].accessory, '헤드폰')
-  assert.equal(worn.users[a.code].gems, 22)
+  assert.equal(worn.users[a.code].gems, 88)
   const bought = await call(
     'couple',
-    { type: 'furnish', mode: 'buy', item: '딸기 케이크상', price: 22 },
+    { type: 'furnish', mode: 'buy', item: '딸기 케이크상', price: 88 },
     a.cookie,
   )
   assert.deepEqual(bought.house.placed, { sofa: '민트 소파', table: '딸기 케이크상' })
   assert.equal(bought.users[a.code].gems, 0)
+})
+
+test('완주할수록 다음 세트가 빨라지고 목표는 최대 10회까지 선택한다', async (t) => {
+  let time = Date.parse('2027-01-10T15:00:00Z')
+  t.mock.method(Date, 'now', () => time)
+  const { call, register } = local()
+  const a = await register('training1')
+  const b = await register('training2')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  await call('couple', { type: 'edit', patch: { runWins: 99 } }, a.cookie, 400)
+  await call('couple', { type: 'startRun', goal: 4 }, a.cookie, 400)
+  for (let wins = 0; wins <= 5; wins++) {
+    const goal = unlockedRounds(wins)
+    assert.equal(goal, 5 + wins)
+    await call('couple', { type: 'startRun', goal: goal + 1 }, a.cookie, 400)
+    if (wins > 0) assert.ok(stageAt(0, wins).speed > stageAt(0, wins - 1).speed)
+    if (goal === 10)
+      for (let i = 0; i < 2; i++)
+        await call('couple', { type: 'care', target: a.code, kind: '딸기' }, b.cookie)
+    const state = await call('couple', { type: 'startRun', goal }, a.cookie)
+    const { id } = state.users[a.code].workout
+    const holds = trackWorkout(id, goal, wins)
+    time += 30000
+    const finish = { type: 'finishRun', id, holds }
+    await call('couple', { ...finish, holds: holds.slice(1) }, a.cookie, 400)
+    const result = await call('couple', finish, a.cookie)
+    assert.equal(result.users[a.code].runWins, wins + 1)
+    assert.equal(needs(result.users[a.code]).dirt, Math.min(100, (wins + 1) * (10 + wins) * 1.5))
+    assert.equal(plumpLevel(result.users[a.code]), 0)
+    assert.equal(result.users[b.code].runWins, undefined)
+  }
+  assert.equal(unlockedRounds(200), 10)
+  const shorter = await call('couple', { type: 'startRun', goal: 5 }, a.cookie)
+  assert.equal(shorter.users[a.code].workout.goal, 5)
+})
+
+test('벽지와 바닥을 두 사람이 모든 방에 다시 쓰고, 다른 방의 소품은 섞이지 않는다', async () => {
+  const { call, register, sql } = local()
+  const a = await register('studio1')
+  const b = await register('studio2')
+  await call('couple', { type: 'connect', code: a.code }, b.cookie)
+  sql.exec("UPDATE love_rooms SET data=json_set(data,'$.users.' || owner || '.gems',200)")
+  const wall = { type: 'furnish', mode: 'buy', item: '벚꽃 정원', price: 36, room: 'living' }
+  const tub = { ...wall, item: '조개 욕조', room: 'bath', price: 96 }
+  await call('couple', { ...wall, room: '__proto__' }, a.cookie, 400)
+  await call('couple', { ...tub, room: 'kitchen' }, a.cookie, 400)
+  await call('couple', { ...wall, mode: 'equip' }, b.cookie, 400)
+  await call('couple', wall, a.cookie)
+  await call('couple', { ...wall, room: 'kitchen' }, a.cookie, 409)
+  await call('couple', { ...wall, room: 'kitchen', mode: 'equip' }, b.cookie)
+  await call('couple', tub, a.cookie)
+  await call('couple', { ...wall, room: 'bath', mode: 'equip' }, b.cookie)
+  await call('couple', { ...wall, item: '자작나무', room: 'bath', mode: 'equip' }, b.cookie)
+  const result = await call('couple', { ...wall, mode: 'remove' }, b.cookie)
+  assert.equal(result.users[a.code].gems, 68)
+  assert.equal(result.users[b.code].gems, 0)
+  assert.equal(result.house.placed.livingWall, undefined)
+  assert.equal(result.house.placed.bathWall, wall.item)
+  assert.equal(result.house.placed.kitchenWall, wall.item)
+  assert.equal(result.house.placed.bathFloor, '자작나무')
+  assert.equal(result.house.placed.bathTub, tub.item)
+  assert.equal(result.house.placed.sofa, '살구 소파')
+})
+
+test('새 계정은 블록 세 조각과 첫 과일 한 쌍으로 보석을 바로 받지 않는다', async () => {
+  const { call, register } = local()
+  const a = await register('gardener')
+  for (const [turn, index] of [0, 23, 40].entries()) {
+    const placed = await call(
+      'couple',
+      { type: 'move', turn, index, slot: turn, gameProgress: { blocks: 11 } },
+      a.cookie,
+    )
+    assert.equal(placed.earned, 0)
+  }
+  const reset = await call('couple', { type: 'restart', turn: 3 }, a.cookie)
+  assert.equal(reset.users[a.code].gameProgress.blocks, 3)
+  for (let turn = 0; turn < 2; turn++) {
+    const drop = await call('couple', { type: 'melon', turn, action: 'drop', x: 300 }, a.cookie)
+    assert.equal(drop.earned, 0)
+  }
+  const user = (await call('couple', null, a.cookie)).users[a.code]
+  assert.deepEqual(user.gameProgress, { blocks: 3, fruit: 1 })
+  assert.equal(user.gems, 0)
 })

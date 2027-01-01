@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect } from 'react'
 import { Move, Store, Droplets } from 'lucide-react'
 import { Stone, usePlumpness } from './Art'
 import { SymbolIcon } from './Home'
-import { foods, maxPlump } from './model'
+import { foods, maxPlump, needs } from './model'
+import { Decor, Tub, roomLook } from './Interior'
 
 // Fast drags can suppress the following click. Consume the tap at touchend so
 // it never clicks through into the screen underneath when the room closes.
@@ -52,43 +53,7 @@ function Shower() {
     </svg>
   )
 }
-function Decor({ bath }) {
-  return (
-    <div className="decor" aria-hidden="true">
-      <div className="room-window">
-        <i />
-        <i />
-        <b>🪴</b>
-      </div>
-      <div className="shelf">
-        {bath ? (
-          <>
-            <i />
-            <i />
-            <i />
-          </>
-        ) : (
-          <>
-            <span>🫙</span>
-            <span>🌿</span>
-            <span>☕</span>
-          </>
-        )}
-      </div>
-      {bath ? (
-        <div className="towel">
-          <i />
-        </div>
-      ) : (
-        <div className="pans">
-          <i />
-          <i />
-        </div>
-      )}
-    </div>
-  )
-}
-function Wash({ other, complete, busy, done }) {
+function Wash({ shelf, other, complete, busy, done }) {
   const [foam, bubble] = useState([])
   const [pos, setPos] = useState({ x: 50, y: 10 })
   const [flow, spray] = useState(false)
@@ -225,7 +190,7 @@ function Wash({ other, complete, busy, done }) {
         ref={room}
         style={{ '--head-x': pos.x + '%', '--head-y': pos.y + '%' }}
       >
-        <Decor bath />
+        <Decor bath shelf={shelf} />
         <svg className="hose" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           {['#668dab', '#b9d8ee', '#e2f4ff'].map((color, i) => (
             <path
@@ -315,9 +280,7 @@ function Wash({ other, complete, busy, done }) {
             ))}
           </div>
         </button>
-        <div className="tub">
-          <span>🐥</span>
-        </div>
+        <Tub />
       </div>
       <div className="room-tip">
         {done ? (
@@ -335,7 +298,7 @@ function Wash({ other, complete, busy, done }) {
   )
 }
 
-function Kitchen({ other, me, complete, busy, shop, notify }) {
+function Kitchen({ shelf, other, me, complete, busy, shop, notify }) {
   const level = usePlumpness(other)
   const [last, ate] = useState(null)
   const timer = useRef(null)
@@ -386,12 +349,12 @@ function Kitchen({ other, me, complete, busy, shop, notify }) {
             ? '냉장고가 비었어요'
             : last && !drag
               ? level === maxPlump
-                ? '배가 빵빵해졌어요!'
-                : last + ' 냠냠! 조금 더 통통해졌어요.'
+                ? '배가 빵빵해졌어요! 더러움 ' + needs(other).dirt + '%'
+                : last + ' 냠냠! 통통함 +1 · 더러움 ' + needs(other).dirt + '%'
               : '접시의 음식을 돌멩이 입으로 옮겨요'}
       </div>
       <div className="room-play">
-        <Decor />
+        <Decor shelf={shelf} />
         <div className="counter" />
         <button
           ref={rock}
@@ -487,7 +450,7 @@ function Kitchen({ other, me, complete, busy, shop, notify }) {
   )
 }
 
-export function CareRoom({ bath, other, me, send, go, toast, notify }) {
+export function CareRoom({ db, bath, other, me, send, go, toast, notify }) {
   const [done, finish] = useState(false),
     [busy, wait] = useState(false)
   const working = useRef(false)
@@ -525,9 +488,11 @@ export function CareRoom({ bath, other, me, send, go, toast, notify }) {
   }
   const backTap = useRoomTap(() => leave())
   const Scene = bath ? Wash : Kitchen
+  const room = bath ? 'bath' : 'kitchen'
+  const { placed } = db.house
   const reward = toast?.match(/^보석하트 \+(\d+)개$/)
   return (
-    <main className={'care-room ' + (bath ? 'washroom' : 'kitchen')}>
+    <main {...roomLook(placed, room)} className={'care-room ' + (bath ? 'washroom' : 'kitchen')}>
       <div className="room-top">
         <button {...backTap}>돌아가기</button>
         <h1>
@@ -539,7 +504,11 @@ export function CareRoom({ bath, other, me, send, go, toast, notify }) {
           </span>
         )}
       </div>
-      <Scene {...{ me, other, complete, done, busy, notify }} shop={() => leave(2)} />
+      <Scene
+        shelf={placed[room + 'Shelf']}
+        {...{ me, other, complete, done, busy, notify }}
+        shop={() => leave(2)}
+      />
       {toast && !reward && (
         <div role="status" className="toast">
           {toast}

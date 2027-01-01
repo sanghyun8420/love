@@ -8,19 +8,39 @@ export const stages = [
   { radius: 7, speed: 44, hold: 1850 },
 ]
 export const rounds = stages.length
+export const maxRounds = 10
+export function unlockedRounds(wins = 0) {
+  return Math.min(maxRounds, rounds + wins)
+}
+export function stageAt(round, wins = 0) {
+  const base = stages[Math.min(round, stages.length - 1)]
+  const extra = Math.max(0, round - stages.length + 1)
+  return {
+    ...base,
+    speed: base.speed + 3 * extra + Math.min(5, wins) * 2,
+    hold: base.hold + extra * 30,
+  }
+}
 export const graceMs = 160
-export function targetAt(id, round, elapsed) {
-  const offset = parseInt(id.slice(round, round + 3), 16) % 152
-  const phase = (offset + (stages[round].speed * elapsed) / 1000) % 152
+export function targetAt(id, round, elapsed, wins = 0) {
+  const offset = parseInt(id.replaceAll('-', '').slice(round, round + 3), 16) % 152
+  const phase = (offset + (stageAt(round, wins).speed * elapsed) / 1000) % 152
   return { center: 12 + Math.min(phase, 152 - phase), direction: phase < 76 ? 1 : -1 }
 }
 
-export function validRun(id, holds, duration) {
-  if (!Array.isArray(holds) || holds.length !== rounds || duration > 30 * 60000) return false
+export function validRun(id, holds, duration, goal = rounds, wins = 0) {
+  if (
+    !Array.isArray(holds) ||
+    holds.length !== goal ||
+    goal < rounds ||
+    goal > unlockedRounds(wins) ||
+    duration > 30 * 60000
+  )
+    return false
   let last = -1
   for (const [round, points] of holds.entries()) {
     if (!Array.isArray(points) || !points.length || points.length > 32) return false
-    const { radius, hold } = stages[round]
+    const { radius, hold } = stageAt(round, wins)
     for (const [i, pair] of points.entries()) {
       if (!Array.isArray(pair) || pair.length !== 2) return false
       const [t, x] = pair
@@ -30,7 +50,7 @@ export function validRun(id, holds, duration) {
         !Number.isInteger(x) ||
         x < 0 ||
         x > 100 ||
-        Math.abs(targetAt(id, round, t).center - x) > radius + 0.01
+        Math.abs(targetAt(id, round, t, wins).center - x) > radius + 0.01
       )
         return false
       last = t

@@ -122,37 +122,9 @@
     inset 0 0 0 5px #fff1e059,
     0 1px 0 #ca773829;
 }
-.app.living .activity-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: min(4vw, 26px);
-  flex: none;
-  margin-top: auto;
-  padding-top: clamp(5px, 1.5dvh, 18px);
-  padding-bottom: 11px;
-  z-index: 1;
-}
-.app.living .status-side {
-  display: flex;
-  justify-content: center;
-  width: min(44vw, calc(1.04 * var(--rock)));
-  margin: 0;
-}
 .app.living .room-set {
   flex: 0 1 min(43.64vw, 37dvh, 380px);
-}
-.app.living .activity-row .bubble::before {
-  left: 46%;
-}
-.app.living .activity-row .bubble.presence {
-  padding: 7px 10px;
-}
-@media (max-height: 675px) {
-  .app.living .activity-row {
-    padding-top: 4px;
-    padding-bottom: 8px;
-  }
+  margin-top: auto;
 }
 .living .pets {
   translate: none;
@@ -170,9 +142,18 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
 }
-.app.living .activity-row .bubble {
+.app.living .pets .p0 .bubble {
+  margin-right: calc(0.21 * var(--rock));
+}
+.app.living .pets .p1 .bubble {
+  margin-left: calc(0.21 * var(--rock));
+}
+.app.living .pets .bubble::before {
+  bottom: -0.48em;
+}
+.app.living .pets .bubble {
   position: relative;
   bottom: auto;
   left: auto;
@@ -180,19 +161,19 @@
   max-width: min(45vw, calc(1.04 * var(--rock)));
   width: max-content;
   height: auto;
-  min-height: 36px;
+  min-height: 32px;
   line-height: 1.12;
-  padding: 8px 11px;
+  padding: 5px 10px;
   border-radius: 17px;
   box-shadow: 0 4px 0 #b768402b;
-  font-size: clamp(13px, 1.78dvh, 18px);
+  font-size: clamp(13px, 1.68dvh, 17px);
 }
-.app.living .activity-row .active-line {
+.app.living .pets .active-line {
   max-width: 100%;
   min-width: 0;
   line-height: 1.2;
 }
-.app.living .activity-row .activity-text {
+.app.living .pets .activity-text {
   text-overflow: ellipsis;
   overflow: hidden;
 }
@@ -275,11 +256,12 @@
     width: 18px;
     height: 18px;
   }
-  .app.living .activity-row .bubble {
+  .app.living .pets .bubble {
     min-height: 30px;
     font-size: 13px;
-    padding: 6px 9px;
+    padding: 5px 9px;
   }
+  .app.living .pets .custom-bubble .activity-text,
   .app.living .presence .say {
     -webkit-line-clamp: 1;
   }
@@ -325,7 +307,7 @@
   .app.living .care-bars svg {
     display: none;
   }
-  .app.living .activity-row .bubble {
+  .app.living .pets .bubble {
     padding: 4px 8px;
   }
   .app.living .pets .body > .name > span:first-child {
@@ -344,9 +326,6 @@
   }
   .app.living .couple {
     max-width: 37vw;
-  }
-  .app.living .pets .pet {
-    gap: 8px;
   }
   .app.living .room-picture {
     max-width: 90vw;
@@ -682,16 +661,16 @@
   position: relative;
 }
 .moving .run-body > div {
-  animation: jog 0.28s ease-in-out infinite;
+  animation: jog var(--stride) ease-in-out infinite;
 }
 .moving .run-body i {
-  animation: step 0.56s infinite linear;
+  animation: step calc(var(--stride) * 2) infinite linear;
 }
 .moving .run-body i + i {
-  animation-delay: -0.28s;
+  animation-delay: calc(-1 * var(--stride));
 }
 .moving .belt {
-  animation: tread 0.3s infinite linear;
+  animation: tread var(--stride) infinite linear;
 }
 @keyframes jog {
   50% {
@@ -869,4 +848,47 @@
   border-radius: 7px;
   background: #ffe5ed;
   color: #b94462;
+}
+
+.training .training-line:has(.extended) {
+  flex-wrap: wrap;
+}
+.success-dots.extended {
+  width: 100%;
+  gap: 2px;
+  justify-content: space-between;
+}
+.success-dots.extended i {
+  width: min(6vw, 23px);
+  height: min(6vw, 23px);
+}
+.run-choice,
+.run-choice label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  justify-content: center;
+  margin: 0;
+  color: #4b7782;
+  flex-wrap: wrap;
+}
+.run-choice {
+  margin: 8px 0;
+  padding: 6px 8px;
+  background: #ebf9f6;
+  border-radius: 14px;
+}
+.run-choice select {
+  appearance: auto;
+  width: auto;
+  min-height: 34px;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  background: white;
+  border: none;
+  padding: 5px;
+  border-radius: 8px;
 }

@@ -94,6 +94,13 @@ export function editProfile(db, patch) {
 
 export const prices = [1, 2, 3, 1, 2, 4, 4, 5, 4, 5, 2, 3, 5, 4, 4, 2, 4, 2]
 export const stoneColors = ['구름', '크림', '딸기', '민트', '포도', '레몬', '모카', '하늘']
+export const gameGoals = { blocks: 12, fruit: 5 }
+export const dirtPerMeal = 5
+export const dirtPerRound = 3
+export function addDirt(person, points) {
+  person.dirtExtra = Math.min(100, (person.dirtExtra ?? 0) + points)
+}
+
 export const rewardRules = {
   pat: ['쓰다듬기', 1, 3],
   wash: ['샤워', 1, 3],
@@ -101,8 +108,8 @@ export const rewardRules = {
   question: ['문제 만들기', 2, 3],
   submitAnswer: ['문제 풀기', 2, 3],
   dailyAnswer: ['하루 퀴즈 답하기', 3, 1],
-  blocks: ['별돌 정원 · 세 조각 놓기', 1],
-  fruit: ['수박정원 · 과일 한 쌍 합치기', 1],
+  blocks: ['별돌 정원 · 조각 ' + gameGoals.blocks + '개 놓기', 1],
+  fruit: ['수박정원 · 과일 ' + gameGoals.fruit + '쌍 합치기', 1],
 }
 
 export function annualDate(date, year) {
@@ -127,7 +134,10 @@ export function inventory(stock) {
 export function needs(person, now = Date.now()) {
   const decay = (time, hours) =>
     Math.min(100, Math.max(0, Math.floor((100 * (now - (time ?? now))) / (3600000 * hours))))
-  return { hunger: decay(person.fedAt, 12), dirt: decay(person.washedAt, 36) }
+  return {
+    hunger: decay(person.fedAt, 12),
+    dirt: Math.min(100, decay(person.washedAt, 36) + (person.dirtExtra ?? 0)),
+  }
 }
 export const needsCare = (p) => p.hunger >= 66 || p.dirt >= 66
 

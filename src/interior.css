@@ -1,0 +1,313 @@
+.storefront .switch button {
+  gap: 4px;
+  white-space: nowrap;
+}
+.room-picker {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.room-picker button {
+  padding: 0 11px;
+  min-height: 37px;
+  border-radius: 18px;
+  background: #fffc;
+  color: #705d57;
+  gap: 5px;
+  font-size: 14px;
+}
+.room-picker [aria-pressed='true'] {
+  color: white;
+  background: #976651;
+}
+.finish-heading {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 5px 0 0;
+  color: #714c42;
+  font: 19px Jua;
+}
+.finish-heading::after {
+  content: '';
+  height: 1px;
+  background: #bc8c6b40;
+  flex: 1;
+}
+.storefront .shop:has(.finish-heading) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.storefront .shop:has(.finish-heading) .tile {
+  font-size: clamp(12px, 3.4vw, 15px);
+  min-height: 108px;
+}
+@media (max-width: 360px) {
+  .storefront .switch button svg {
+    display: none;
+  }
+  .room-picker button {
+    font-size: 13px;
+    padding: 0 9px;
+  }
+  .storefront .shop:has(.finish-heading) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.finish-sample {
+  position: relative;
+  width: 90%;
+  height: 52px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.finish-sample:is([data-wall], [data-floor]) {
+  box-shadow: inset 0 0 0 1px #80442c15;
+}
+.finish-sample.shelf-art {
+  display: grid;
+  place-items: end center;
+  border-bottom: 6px solid #d69b6d;
+}
+.shelf-art svg,
+.shelf svg {
+  width: 100%;
+  max-height: 100%;
+}
+[data-wall='mint'] {
+  --paper: repeating-linear-gradient(90deg, #deefe4 0 18px, #eaf8eb 18px 33px, #badcc9 33px 35px);
+}
+[data-wall='blossom'] {
+  --paper:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='84' height='80' viewBox='0 0 84 80'%3E%3Cg id='f' fill='%23edabb3'%3E%3Cpath d='M19 15q-4-11-12-10 0 9 12 10m2 9q5 10 13 9-1-8-13-9' fill='%23accf9b'/%3E%3Ccircle cx='20' cy='14' r='4'/%3E%3Ccircle cx='15' cy='18' r='4'/%3E%3Ccircle cx='17' cy='24' r='4'/%3E%3Ccircle cx='23' cy='24' r='4'/%3E%3Ccircle cx='25' cy='18' r='4'/%3E%3Ccircle cx='20' cy='20' r='3' fill='%23fff4cd'/%3E%3C/g%3E%3Cuse href='%23f' x='42' y='40'/%3E%3C/svg%3E")
+      0 0 / 72px 68px,
+    #ffe9eb;
+}
+[data-wall='sky'] {
+  --paper:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='122' height='79'%3E%3Cpath id='c' fill='%23ffffffb5' d='M10 24q-7-11 6-11 7-17 19 0 12 0 7 11z'/%3E%3Cuse href='%23c' x='59' y='37'/%3E%3Cpath fill='%23fff5b9' d='M80 10l3 6 5 2-5 2-3 6-2-6-5-2 5-2zM30 52l2 4 4 2-4 1-2 5-2-5-4-1 4-2z'/%3E%3C/svg%3E")
+      0 0 / 100px 65px,
+    #cfe7fa;
+}
+[data-wall='lemon'] {
+  --paper:
+    repeating-linear-gradient(90deg, #ffd77040 0 15px, transparent 15px 30px),
+    repeating-linear-gradient(#ffd77045 0 15px, transparent 15px 30px), #fffae2;
+}
+[data-floor='birch'],
+[data-floor='mocha'] {
+  --boards: #f1d7af;
+  --floor:
+    repeating-linear-gradient(#793c161f 0 2px, transparent 2px 22px, #fff7 22px 23px),
+    linear-gradient(90deg, #77442124 2px, transparent 2px) 0 0/110px 23px repeat-x,
+    repeating-linear-gradient(3deg, #fff2 0 1px, transparent 2px 9px), var(--boards);
+}
+[data-floor='mocha'] {
+  --boards: #bc8869;
+}
+[data-floor='peach'],
+[data-floor='lagoon'] {
+  --check: #f6c1b1;
+  --floor:
+    repeating-linear-gradient(#ffffffa1 0 2px, transparent 2px 23px),
+    repeating-linear-gradient(90deg, #ffffffa1 0 2px, transparent 2px 34px),
+    conic-gradient(var(--check) 25%, #fff8e8 0 50%, var(--check) 0 75%, #fff8e8 0) 1px 1px/68px 46px;
+}
+[data-floor='lagoon'] {
+  --check: #95d8d5;
+}
+.app.living[data-wall],
+.room-preview[data-wall],
+.care-room[data-wall],
+.finish-sample[data-wall] {
+  background: var(--paper);
+}
+.care-room[data-wall]::before {
+  background: linear-gradient(112deg, #ffffff4a, transparent 70%);
+}
+.app.living[data-floor] .hardwood,
+.finish-sample[data-floor],
+.room-preview.mini-living[data-floor] .hardwood {
+  background: var(--floor);
+}
+.care-room:is([data-floor], [data-wall])::after,
+.room-preview:is(.mini-bath, .mini-kitchen)::after {
+  content: '';
+  z-index: -1;
+  position: absolute;
+  inset: 66% 0 0;
+  background: var(--floor, #a7d5e3);
+  border-top: 5px solid #fff8ea;
+  box-shadow: 0 -3px #804e362b;
+}
+.care-room.kitchen::after,
+.room-preview.mini-kitchen::after {
+  background: var(--floor, #f2c392);
+  top: 55%;
+}
+.care-room.kitchen[data-floor] .counter,
+.room-preview.mini-kitchen .counter {
+  width: 88%;
+  border-radius: 26px 26px 0 0;
+}
+[data-fixture='berry'] .counter {
+  border-color: #c47871;
+  box-shadow:
+    inset 0 7px #fff8,
+    0 8px #b0585870;
+  background:
+    repeating-linear-gradient(90deg, #e66a8047 0 16px, transparent 16px 32px),
+    repeating-linear-gradient(#f87b8b54 0 16px, transparent 16px 32px), #fff2df;
+}
+[data-fixture='bistro'] .counter {
+  border-color: #6682a7;
+  box-shadow:
+    inset 0 7px #fff8,
+    0 8px #4a648370;
+  background: repeating-linear-gradient(
+    90deg,
+    #84b3d8 0 12px,
+    #d4e6fa 12px 15px,
+    #fffaed 15px 26px
+  );
+}
+[data-fixture='pearl'] {
+  --rim: #c77092;
+  --basin: repeating-radial-gradient(
+    ellipse farthest-side at 50% 115%,
+    #fff3eb 0 11px,
+    #ffe5e9 12px 21px,
+    #f5cad5 22px 24px
+  );
+  --base: #eeaec4;
+}
+[data-fixture='pond'] {
+  --rim: #549c95;
+  --basin: linear-gradient(175deg, #f1fff4, #9fdcc9);
+  --base: #73bdac;
+}
+[data-fixture] :is(.tub, .tub::after, .tub-back) {
+  border-color: var(--rim);
+}
+[data-fixture] .tub {
+  background: var(--basin);
+  box-shadow:
+    inset 0 -10px var(--base),
+    0 9px #6e554426;
+}
+[data-fixture='pond'] .tub::before {
+  content: '🪷';
+  position: absolute;
+  left: 50%;
+  top: 54%;
+  translate: -50% -50%;
+  font-size: clamp(30px, 6dvh, 52px);
+}
+.finish-sample .counter {
+  width: 100%;
+  height: 88%;
+  border-radius: 12px;
+}
+.finish-sample .tub {
+  height: 68%;
+  width: 90%;
+  left: 5%;
+}
+.finish-sample .tub span {
+  display: none;
+}
+.room-preview:is(.mini-bath, .mini-kitchen) {
+  position: relative;
+  isolation: isolate;
+}
+.room-preview.mini-bath:not([data-wall]) {
+  background:
+    linear-gradient(90deg, #ecffff99 2px, transparent 2px) 0 0/24px 100%,
+    linear-gradient(#ecffff99 2px, transparent 2px) 0 0/100% 24px,
+    #bde6f4;
+}
+.room-preview.mini-kitchen:not([data-wall]) {
+  background: repeating-linear-gradient(90deg, #fae4ca 0 17px, #f2cdac 17px 18px);
+}
+.mini-room {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.mini-room .decor {
+  font-size: 14px;
+}
+.mini-room .room-window {
+  border-width: 4px;
+  width: 21%;
+  height: 43%;
+  left: 8%;
+}
+.mini-room .shelf {
+  width: 22%;
+  right: 7%;
+  top: 9%;
+  height: 27%;
+  border-width: 5px;
+}
+.mini-room .shelf i:before {
+  height: 4px;
+}
+.mini-room :is(.towel, .pans) {
+  width: 14%;
+  right: 11%;
+  top: 42%;
+  height: 20%;
+  border-width: 3px;
+}
+.mini-room .pans i {
+  border-width: 2px;
+}
+.mini-room :is(.tub, .tub-back) {
+  width: 55%;
+  left: 22.5%;
+}
+.mini-room .tub {
+  height: 27%;
+  bottom: 6%;
+}
+.mini-room .tub span {
+  font-size: 20px;
+}
+.mini-room .plate {
+  width: 28%;
+  left: 36%;
+  bottom: 10%;
+  height: 20%;
+}
+[data-fixture='pond']:not(.care-room) .tub::before {
+  font-size: 18px;
+}
+
+.care-room.kitchen .shelf {
+  top: 9%;
+  height: 17%;
+}
+.care-room.kitchen .pans {
+  top: 30%;
+}
+.app.living[data-wall] {
+  background: linear-gradient(#fff9f3a1, #fff9f31c 37%), var(--paper);
+}
+.app.living[data-floor] .pets .body > .name {
+  text-shadow:
+    0 1px 3px white,
+    0 0 5px #fffbef;
+}
+[data-wall] .room-top h1 {
+  text-shadow:
+    0 1px 3px white,
+    0 0 5px white;
+}
+.washroom:is([data-wall], [data-floor]) .room-tip:not(:has(button)) {
+  border-radius: 18px;
+  padding: 0 14px;
+  background: #fff9f2ed;
+}

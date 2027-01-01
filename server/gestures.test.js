@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHaptics } from '../src/haptics.js'
 import { grip, snap } from '../src/blockTouch.js'
 import { nearbyRoads, tileAt } from '../src/streetMap.js'
 import { roadName, placeLabel } from '../src/road.js'
@@ -66,4 +67,53 @@ test('지도 선분에서 가장 가까운 도로명만 골라 중복과 건물�
   assert.equal(roadName('세종대로 128번지'), '')
   assert.equal(placeLabel('세종대로16길 근처'), '세종대로16길 근처')
   assert.equal(placeLabel('  '), '')
+})
+
+test('게임 진동은 켜짐이 기본이고, 진행 중인 진동을 끄면 다음 게임에서도 꺼져 있다', () => {
+  const settings = new Map()
+  const calls = []
+  const device = {
+    navigator: { vibrate: (pattern) => Boolean(calls.push(pattern)) },
+    document: { hidden: false },
+    localStorage: {
+      getItem: (key) => settings.get(key),
+      setItem: (key, value) => settings.set(key, value),
+    },
+  }
+  const haptics = createHaptics(device)
+  assert.equal(haptics.enabled, true)
+  haptics.pulse('combo')
+  haptics.pulse('land')
+  assert.equal(calls.length, 1)
+  assert.ok(Array.isArray(calls[0]))
+  assert.equal(haptics.toggle(), false)
+  assert.equal(calls[1], 0)
+  haptics.pulse('merge')
+  const reloaded = createHaptics(device)
+  assert.equal(reloaded.enabled, false)
+  reloaded.pulse('star')
+  assert.equal(calls.length, 2)
+  assert.equal(reloaded.toggle(), true)
+  assert.equal(createHaptics(device).enabled, true)
+  assert.ok(calls[2] > 0)
+})
+
+test('진동이 없거나 차단된 브라우저와 보이지 않는 탭에서도 게임을 진행할 수 있다', () => {
+  const device = { navigator: {}, document: { hidden: true } }
+  const unsupported = createHaptics(device)
+  assert.equal(unsupported.supported, false)
+  assert.equal(unsupported.toggle(), false)
+  unsupported.pulse('line')
+  let calls = 0
+  device.navigator.vibrate = () => {
+    calls++
+    throw Error('blocked')
+  }
+  const haptics = createHaptics(device)
+  haptics.pulse('release')
+  assert.equal(calls, 0)
+  device.document.hidden = false
+  haptics.pulse('merge')
+  assert.equal(calls, 1)
+  assert.equal(haptics.toggle(), false)
 })

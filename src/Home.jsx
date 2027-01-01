@@ -97,12 +97,25 @@ export function Home({ me, other, db, open, action, go }) {
           </button>
         )}
       </div>
-      <div className="activity-row">
+      <House placed={db.house.placed} />
+      <div className="pets">
+        {other && (
+          <div className="floating">
+            <Love />
+          </div>
+        )}
         {[me, other].map((person, i) => {
-          if (!person) return null
+          if (!person)
+            return (
+              <button className="connect" key={i} onClick={() => open('pair')}>
+                <Plus />
+                짝꿍 연결
+              </button>
+            )
+          const effect = action?.target === i && action
           const status = person.activity || (i ? '활동 미설정' : '활동 설정')
           return (
-            <div key={person.code} className={'status-side p' + i}>
+            <div className={'pet p' + i} key={i}>
               <button
                 className={
                   'bubble ' +
@@ -128,28 +141,6 @@ export function Home({ me, other, db, open, action, go }) {
                   </small>
                 )}
               </button>
-            </div>
-          )
-        })}
-      </div>
-      <House placed={db.house.placed} />
-      <div className="pets">
-        {other && (
-          <div className="floating">
-            <Love />
-          </div>
-        )}
-        {[me, other].map((person, i) => {
-          if (!person)
-            return (
-              <button className="connect" key={i} onClick={() => open('pair')}>
-                <Plus />
-                짝꿍 연결
-              </button>
-            )
-          const effect = action?.target === i && action
-          return (
-            <div className={'pet p' + i} key={i}>
               <button
                 className="body"
                 aria-label={person.pet + ' 돌보기'}
@@ -458,7 +449,10 @@ export function Gems({ me, db, go }) {
         <Jewel />
         {me.gems}개
       </div>
-      <p>게임 보상은 횟수 제한 없이 쌓여요. 오늘의 횟수는 한국 시간 밤 12시에 초기화돼요.</p>
+      <p>
+        게임은 새 판이나 다음 날에도 목표까지 쌓은 횟수가 남아요. 오늘 받은 보상 횟수는 한국 시간 밤
+        12시에 초기화돼요.
+      </p>
       <dl className="profile-list">
         {Object.entries(rewardRules).map(([kind, [label, value, max]]) => (
           <div key={kind}>

@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { ChevronsLeftRight, Play, RotateCw, Heart, Check, Footprints } from 'lucide-react'
 import { Stone, Love, usePlumpness } from './Art'
-import { stages, rounds, graceMs, targetAt } from './balance'
-import { maxPlump } from './model'
+import { stageAt, rounds, maxRounds, unlockedRounds, graceMs, targetAt } from './balance'
+import { maxPlump, needs } from './model'
 
 export function Pat({ person, side, send, close }) {
   const point = useRef(null),
@@ -101,9 +101,12 @@ export function Pat({ person, side, send, close }) {
   )
 }
 
-function Treadmill({ me, running, finished, lean }) {
+function Treadmill({ me, running, finished, lean, speed }) {
   return (
-    <div className={'gym' + (running ? ' moving' : '')} style={{ '--lean': lean + 'deg' }}>
+    <div
+      className={'gym' + (running ? ' moving' : '')}
+      style={{ '--lean': lean + 'deg', '--stride': (0.28 * 32) / speed + 's' }}
+    >
       <div className="gym-window" />
       <div className="gym-clock">
         <Footprints size={21} />
@@ -163,11 +166,19 @@ export function Workout({ me, send, saving, close }) {
     x = useRef(50),
     run = useRef(null)
   const active = phase === 'running'
-  const stage = stages[Math.min(count, rounds - 1)]
+  const limit = unlockedRounds(me.runWins)
+  const [choice, choose] = useState(null)
+  const [completed, setCompleted] = useState(0)
+  const goal = active ? (me.workout?.goal ?? rounds) : (choice ?? limit)
+  const wins = active ? me.workout?.wins : me.runWins
+  const stage = stageAt(Math.min(count, goal - 1), wins)
+  const finished = phase === 'done'
+  const dots = finished || phase === 'saving' ? completed : goal
   async function start() {
     if (saving) return
     setPhase('loading')
-    if (await send({ type: 'startRun' })) {
+    if (await send({ type: 'startRun', goal })) {
+      setCompleted(goal)
       setBefore(level)
       setCount(0)
       x.current = 50
@@ -192,8 +203,8 @@ export function Workout({ me, send, saving, close }) {
     function tick(now) {
       const t = Math.max(0, Math.floor(now - game.base))
       const round = game.holds.length
-      const { center, direction } = targetAt(id, round, t)
-      const { radius, hold } = stages[round]
+      const { center, direction } = targetAt(id, round, t, wins)
+      const { radius, hold } = stageAt(round, wins)
       const samples = game.samples
       const lane = target.current
       lane.style.left = center + '%'
@@ -215,11 +226,13 @@ export function Workout({ me, send, saving, close }) {
           game.holds.push(samples)
           game.samples = []
           setCount(game.holds.length)
-          if (game.holds.length === rounds) {
+          if (game.holds.length === goal) {
             setPhase('saving')
-            send({ type: 'finishRun', id, holds: game.holds }).then((ok) =>
-              setPhase(ok ? 'done' : 'idle'),
-            )
+            send({ type: 'finishRun', id, holds: game.holds }).then((ok) => {
+              if (ok) choose(null)
+              else setCount(0)
+              setPhase(ok ? 'done' : 'idle')
+            })
             return
           }
           gauge.current.value = 0
@@ -229,8 +242,7 @@ export function Workout({ me, send, saving, close }) {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [active, id])
-  const finished = phase === 'done'
+  }, [active, id, goal, wins])
   return (
     <section className="training">
       <h2>러닝머신</h2>
@@ -239,8 +251,11 @@ export function Workout({ me, send, saving, close }) {
         <b>
           {level} / {maxPlump}
         </b>
-        <span className="success-dots" aria-label={'균형 성공 ' + count + '회'}>
-          {Array.from({ length: rounds }, (_, i) => (
+        <span
+          className={'success-dots' + (dots > 6 ? ' extended' : '')}
+          aria-label={'균형 성공 ' + count + '회'}
+        >
+          {Array.from({ length: dots }, (_, i) => (
             <i key={i} className={i < count ? 'lit' : ''}>
               {i < count ? <Check size={13} /> : i + 1}
             </i>
@@ -250,29 +265,63 @@ export function Workout({ me, send, saving, close }) {
       <Treadmill
         me={me}
         running={active}
+        speed={stage.speed}
         finished={finished}
         lean={active ? (position - 50) * 0.24 : 0}
       />
       <h3 aria-live="polite">
         {finished
           ? level < before
-            ? '통통함이 한 단계 줄었어요!'
+            ? '통통함이 ' + (before - level) + '단계 줄었어요!'
             : '가볍게 한 바퀴, 운동 끝!'
           : active
-            ? '균형 잡기 · ' + count + ' / ' + rounds
+            ? '균형 잡기 · ' + count + ' / ' + goal
             : phase === 'saving'
               ? '운동 기록 저장 중…'
               : level
-                ? '균형을 5번 잡으면 한 단계 가벼워져요.'
+                ? '균형을 ' +
+                  goal +
+                  '번 잡으면 ' +
+                  Math.min(level, Math.floor(goal / rounds)) +
+                  '단계 가벼워져요.'
                 : '지금은 가장 가벼워요. 연습해 볼까요?'}
       </h3>
       <p>
         {finished
-          ? '수고했어요!'
+          ? '운동 ' + me.runWins + '세트 완료 · 더러움 ' + needs(me).dirt + '%'
           : active
-            ? '민트색 구간 안에서 ' + stage.hold / 1000 + '초간 따라가요.'
-            : '분홍 공을 끌어 움직이는 민트색 구간을 따라가요. 한 번 성공할 때마다 구간이 더 빠르고 좁아져요.'}
+            ? '속도 ' +
+              (stage.speed / 32).toFixed(2) +
+              '배 · 민트색 구간을 ' +
+              stage.hold / 1000 +
+              '초간 따라가요.'
+            : '분홍 공으로 민트색 구간을 따라가요. 성공할수록 빨라져요.'}
       </p>
+      {(phase === 'idle' || finished) && (
+        <div className="run-choice">
+          <span>
+            {finished || limit === maxRounds
+              ? '이제 최대 ' + limit + '회까지 가능해요'
+              : '완주하면 ' + (limit + 1) + '회까지 열려요'}
+          </span>
+          {limit > rounds && (
+            <label>
+              목표
+              <select
+                aria-label="운동 목표 횟수"
+                value={goal}
+                onChange={(e) => choose(Number(e.target.value))}
+              >
+                {Array.from({ length: limit - rounds + 1 }, (_, i) => (
+                  <option key={i} value={rounds + i}>
+                    {rounds + i}회
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
       {!finished && (
         <>
           <div className="balance-track">

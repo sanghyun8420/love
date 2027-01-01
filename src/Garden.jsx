@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react'
 import { RotateCcw, Star, Trophy } from 'lucide-react'
 import { Stone } from './Art'
 import { grip, snap } from './blockTouch'
+import { gameGoals } from './model'
 import { shapes, size, squares, place } from './puzzle'
 
 const Piece = React.memo(function Piece({ id }) {
@@ -26,12 +27,12 @@ const Piece = React.memo(function Piece({ id }) {
     </span>
   )
 })
-export function Blocks({ me, other, send, saving, open, notify, beginMove }) {
+export function Blocks({ me, other, send, saving, open, notify, beginMove, pulse }) {
   const g = me.game
   const [selection, choose] = useState(null)
   const [preview, setPreview] = useState(null)
   const [reset, ask] = useState(false)
-  const [played, setPlayed] = useState(false)
+  const [played, setPlayed] = useState(null)
   const grid = useRef(null),
     drag = useRef(null)
   const slot = g.tray[selection] === null ? null : selection
@@ -97,9 +98,11 @@ export function Blocks({ me, other, send, saving, open, notify, beginMove }) {
     const next = place(g, i, index)
     if (!next) return notify('빈칸에 맞춰 놓아 주세요.')
     choose(null)
-    setPlayed(true)
     const show = beginMove({ type: 'move', turn: g.turn, slot: i, index })
-    show?.(next)
+    if (!show?.(next)) return
+    setPlayed({ turn: next.turn, cells: squares(g.board, g.tray[i], index) })
+    if (next.cleared.length) pulse(next.cleared.length > size || next.combo > 1 ? 'combo' : 'line')
+    else pulse(next.picked ? 'star' : 'place')
   }
   function end(e) {
     const d = drag.current
@@ -112,7 +115,7 @@ export function Blocks({ me, other, send, saving, open, notify, beginMove }) {
     if (await send({ type: 'restart', turn: g.turn })) {
       choose(null)
       ask(false)
-      setPlayed(false)
+      setPlayed(null)
     }
   }
   return (
@@ -152,7 +155,10 @@ export function Blocks({ me, other, send, saving, open, notify, beginMove }) {
               }}
             >
               {g.star === i && <Star size={20} fill="#ffe278" color="#ed9948" />}
-              {played && g.cleared?.includes(i) && (
+              {played?.turn === g.turn && value > 0 && played.cells.includes(i) && (
+                <span key={g.turn} className="land-glow" aria-hidden="true" />
+              )}
+              {played?.turn === g.turn && g.cleared?.includes(i) && (
                 <b key={g.turn} className="burst">
                   ✦
                 </b>
@@ -227,13 +233,15 @@ export function Blocks({ me, other, send, saving, open, notify, beginMove }) {
                 ? g.combo + '연속 줄 완성!'
                 : g.picked
                   ? '별을 모았어요! +25점'
-                  : '조각 세 개를 모두 놓으면 보석하트 +1'}
+                  : '보석하트 +1까지 조각 ' +
+                    (gameGoals.blocks - (me.gameProgress?.blocks ?? 0)) +
+                    '개'}
       </p>
       <details className="garden-rules">
-        <summary>점수를 올리는 방법</summary>조각을 끌어서 놓거나 조각과 빈칸을 차례로 눌러요. 세
-        조각마다 보석하트 1개를 받아요. 칸마다 5점, 별을 덮으면 25점을 더 받아요. 가로줄이나
-        세로줄을 채우면 줄이 사라지고 한 줄에 50점부터 받아요. 연달아 지우면 줄마다 10점씩 더
-        올라가요. 세 조각을 쓰면 새 조각이 나와요. 놓을 자리가 없으면 한 판이 끝나요.
+        <summary>점수를 올리는 방법</summary>조각을 끌어서 놓거나 조각과 빈칸을 차례로 눌러요. 조각
+        {gameGoals.blocks}개마다 보석하트 1개를 받아요. 칸마다 5점, 별을 덮으면 25점을 더 받아요.
+        가로줄이나 세로줄을 채우면 줄이 사라지고 한 줄에 50점부터 받아요. 연달아 지우면 줄마다
+        10점씩 더 올라가요. 세 조각을 쓰면 새 조각이 나와요. 놓을 자리가 없으면 한 판이 끝나요.
       </details>
     </section>
   )

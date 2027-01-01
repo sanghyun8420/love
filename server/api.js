@@ -21,6 +21,9 @@ import {
   today,
   prices,
   rewardRules,
+  addDirt,
+  dirtPerMeal,
+  gameGoals,
   stoneColors,
 } from '../src/model.js'
 import { Problem, check, label, day, json } from './common.js'
@@ -75,6 +78,14 @@ function notice(person, message) {
 }
 
 function award(me, kind, now, times = 1) {
+  // Only confirmed moves count. Carry unfinished progress across games and days.
+  if (kind === 'fruit' || kind === 'blocks') {
+    const progress = (me.gameProgress ??= {})
+    const steps = (progress[kind] ?? 0) + times
+    progress[kind] = steps % gameGoals[kind]
+    times = Math.floor(steps / gameGoals[kind])
+    if (!times) return 0
+  }
   const [, value, limit = Infinity] = rewardRules[kind]
   if (me.rewards?.date !== now) me.rewards = { date: now }
   const count = me.rewards[kind] || 0
@@ -161,8 +172,7 @@ function apply(data, current, command, now) {
     check(command.turn === game.turn, '게임판이 바뀌었어요. 다시 확인해 주세요.', 409)
     patch.game = command.type === 'restart' ? fresh(game) : place(game, command.slot, command.index)
     check(patch.game, '여기에는 놓을 수 없어요.')
-    if (command.type === 'move' && game.tray.filter((v) => v !== null).length === 1)
-      reward = 'blocks'
+    if (command.type === 'move') reward = 'blocks'
   } else if (command.type === 'submitAnswer') {
     const author = users[me.partner]
     const question = author?.questions.find(
@@ -219,10 +229,14 @@ function apply(data, current, command, now) {
       const fedAt = Date.now()
       partner.plump = Math.min(maxPlump, plumpLevel(partner, fedAt) + 1)
       partner.fedAt = fedAt
+      addDirt(partner, dirtPerMeal)
       patch.foods = inventory(me.foods)
       patch.foods[n]--
     } else check(kind === 'pat' || kind === 'wash')
-    if (kind === 'wash') partner.washedAt = Date.now()
+    if (kind === 'wash') {
+      partner.washedAt = Date.now()
+      partner.dirtExtra = 0
+    }
     reward = foods.includes(kind) ? 'feed' : kind
     data.event = { target, kind, key: crypto.randomUUID(), time: Date.now() }
   } else throw new Problem('지원하지 않는 요청이에요.')
@@ -362,6 +376,7 @@ export async function api(request, db, session, command, ctx) {
             [field]: user[field],
             gems: user.gems ?? 0,
             rewards: user.rewards,
+            gameProgress: user.gameProgress,
           },
         })
       }

@@ -2,13 +2,15 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Blocks, Scores } from './Garden'
 import { FRUITS, drawFruit } from './melon/fruits.js'
 import { advance, restore, startTurn, finishTurn } from './melon/round'
-import { RotateCcw, MoveHorizontal, Gauge } from 'lucide-react'
+import { RotateCcw, MoveHorizontal, Gauge, Vibrate, VibrateOff } from 'lucide-react'
+import { gameGoals } from './model'
+import { createHaptics } from './haptics'
 
 // Cache each fruit's vector art once per canvas, then rotate the bitmap for
 // each body. Rerasterizing every path and gradient dominated busy boards.
 function makePainter(ctx) {
   const images = []
-  return (level, x, y, r, angle = 0) => {
+  return (level, x, y, r, angle = 0, squash = 0) => {
     let img = images[level]
     if (!img) {
       img = document.createElement('canvas')
@@ -20,10 +22,36 @@ function makePainter(ctx) {
     const edge = img.width / 4
     ctx.save()
     ctx.translate(x, y)
+    if (squash) ctx.scale(1 + squash * 0.1, 1 - squash * 0.1)
     if (angle) ctx.rotate(angle)
     ctx.drawImage(img, -edge, -edge, 2 * edge, 2 * edge)
     ctx.restore()
   }
+}
+
+function mergeSparkles(ctx, p, life) {
+  const progress = life / 22
+  const radius = FRUITS[p.level].radius + 32 * progress
+  ctx.save()
+  ctx.translate(p.x, p.y)
+  ctx.globalAlpha = 1 - progress
+  ctx.lineWidth = 4
+  ctx.strokeStyle = '#fff8d3'
+  ctx.beginPath()
+  ctx.arc(0, 0, radius, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.fillStyle = '#ffb841'
+  ctx.font = 'bold 24px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i + progress * 0.3
+    const x = (radius + 10) * Math.cos(angle)
+    const y = (radius + 10) * Math.sin(angle)
+    ctx.strokeText('✦', x, y)
+    ctx.fillText('✦', x, y)
+  }
+  ctx.restore()
 }
 
 const speeds = [1, 1.2, 1.4, 1.7, 2.15]
@@ -37,7 +65,7 @@ function readSpeed() {
 }
 
 function Melon(props) {
-  const { me, send, saving, beginMove } = props
+  const { me, send, saving, beginMove, pulse } = props
   const game = me.melon
   const [speed, setSpeed] = useState(readSpeed)
   const rate = useRef(speed)
@@ -64,6 +92,7 @@ function Melon(props) {
     const el = canvas.current
     const ctx = el.getContext('2d')
     const fruit = makePainter(ctx)
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let raf = 0,
       cached
     function schedule() {
@@ -80,6 +109,7 @@ function Melon(props) {
         play.prev = now
         // Preserve fixed physics steps and the full overflow countdown.
         play.time += dt * (world.danger ? 1 : rate.current)
+        const previousMerges = play.effects.length
         while (play.time >= 1000 / 60) {
           play.time -= 1000 / 60
           if (!advance(world, ++play.frame)) {
@@ -91,6 +121,11 @@ function Melon(props) {
             break
           }
         }
+        const landed = play.falling?.landed
+        if (landed) play.falling = null
+        if (play.effects.length > previousMerges) {
+          pulse(play.effects.at(-1).combo > 1 ? 'chain' : 'merge')
+        } else if (landed) pulse('land')
         schedule()
       } else {
         if (!cached || cached.turn !== current.turn)
@@ -127,11 +162,13 @@ function Melon(props) {
         fruit(level, x, 46, r)
       }
       ctx.restore()
-      for (const body of world.bodies) fruit(body.level, body.x, body.y, body.r, body.angle)
+      for (const body of world.bodies)
+        fruit(body.level, body.x, body.y, body.r, body.angle, motion.matches ? 0 : body.squash)
       if (play) {
         for (const p of play.effects) {
           const life = play.frame - p.frame
           if (life > 45) continue
+          if (!motion.matches && life < 22) mergeSparkles(ctx, p, life)
           ctx.save()
           ctx.globalAlpha = 1 - life / 45
           ctx.font = '900 32px sans-serif'
@@ -155,7 +192,7 @@ function Melon(props) {
       cancelAnimationFrame(raf)
       wake.current = null
     }
-  }, [])
+  }, [pulse])
   useEffect(() => {
     wake.current?.()
   }, [game.turn])
@@ -170,6 +207,8 @@ function Melon(props) {
     if (!play.world || !startTurn(play.world, game, action, x)) return
     play.project = beginMove({ type: 'melon', action, x, turn: game.turn })
     if (!play.project) return
+    if (action === 'drop') play.falling = play.world.bodies.at(-1)
+    pulse(action === 'drop' ? 'release' : 'shake')
     playing.current = play
     setBusy(true)
     wake.current?.()
@@ -287,7 +326,9 @@ function Melon(props) {
       <p className="garden-hint">
         {waiting
           ? '저장 중이에요…'
-          : '손을 떼면 과일이 떨어져요. 같은 과일 한 쌍을 합칠 때마다 보석하트 +1'}
+          : '손을 떼면 톡! 보석하트 +1까지 과일 ' +
+            (gameGoals.fruit - (me.gameProgress?.fruit ?? 0)) +
+            '쌍 합치기'}
       </p>
     </div>
   )
@@ -300,6 +341,9 @@ export function Games(props) {
       return false
     }
   })
+  const [haptics] = useState(createHaptics)
+  const [vibration, setVibration] = useState(haptics.enabled)
+  useEffect(() => haptics.stop, [haptics, melon])
   function game(value) {
     set(value)
     try {
@@ -310,13 +354,35 @@ export function Games(props) {
     <>
       <div className="switch game-switch">
         <button className={!melon ? 'active' : ''} onClick={() => game(false)}>
-          ⭐ 별돌 정원
+          <span aria-hidden="true">⭐</span>별돌 정원
         </button>
         <button className={melon ? 'active' : ''} onClick={() => game(true)}>
-          🍉 수박정원
+          <span aria-hidden="true">🍉</span>수박정원
         </button>
       </div>
-      {melon ? <Melon {...props} /> : <Blocks {...props} />}
+      <button
+        className="game-vibration"
+        aria-label={haptics.supported ? '게임 진동' : '게임 진동 지원 안내'}
+        title={
+          haptics.supported
+            ? vibration
+              ? '진동 끄기'
+              : '진동 켜기'
+            : '이 브라우저에서는 진동을 지원하지 않아요'
+        }
+        aria-pressed={haptics.supported ? vibration : undefined}
+        onClick={() => {
+          if (!haptics.supported) return props.notify('이 브라우저에서는 진동을 지원하지 않아요.')
+          setVibration(haptics.toggle())
+        }}
+      >
+        {vibration ? <Vibrate size={21} /> : <VibrateOff size={21} />}
+      </button>
+      {melon ? (
+        <Melon {...props} pulse={haptics.pulse} />
+      ) : (
+        <Blocks {...props} pulse={haptics.pulse} />
+      )}
     </>
   )
 }

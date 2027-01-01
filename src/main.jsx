@@ -34,6 +34,8 @@ import './rooms.css'
 import './questions.css'
 import './presence.css'
 import './living.css'
+import './interior.css'
+import { roomLook } from './Interior'
 
 import { Auth, Welcome } from './Entry'
 import { useCouple } from './sync'
@@ -242,7 +244,10 @@ function App() {
     }
   }
   return (
-    <div className={'app ' + (tab ? 'inner' : 'living')}>
+    <div
+      className={'app ' + (tab ? 'inner' : 'living')}
+      {...(tab ? {} : roomLook(db.house.placed, 'living'))}
+    >
       <InstallOffer />
       {tab !== 0 && <div className="inside-wall" />}
       <header>
